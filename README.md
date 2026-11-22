@@ -12,7 +12,7 @@ npm start                 # builds, then serves User (/) and Admin (/admin) on h
 ```
 
 - **User page** (`/`): public, read-only live scoreboard. Hidden verdicts are stripped on the server during the freeze so they cannot leak via DevTools. When standing groups are defined, users can switch via the header dropdown, the standing tabs, or direct URLs (`/` for Common Standing, `/group/<id>` or `/?group=<id>` for a group, and `/all` or `/?view=all` for all standings together).
-- **Admin page** (`/admin`): password-protected (`ADMIN_PASSWORD_HASH`, salted `scrypt` hash generated via `npm run hash-password`) dashboard with manager view, official score cross-check, blind-time override, live settings (`Contest ID`, API credentials, password), Standing Groups editor (`👥 Groups`), and progressive unfreezing controls.
+- **Admin page** (`/admin`): password-protected (`ADMIN_PASSWORD_HASH`, salted `scrypt` hash generated via `npm run hash-password`) dashboard with manager view, official score cross-check, blind-time override, live settings (`Contest ID`, API credentials, password), balloon colour customizer (`🎈 Colours`, using default per-problem colours), Standing Groups editor (`👥 Groups`), and progressive unfreezing controls.
 - **Vercel**: [vercel.json](vercel.json) routes `/` and `/admin` to the SPA and `/api/*` to serverless functions in `api/`. Set `CF_CONTEST_ID`, `CF_API_KEY`, `CF_API_SECRET`, `CF_AS_MANAGER`, and `ADMIN_PASSWORD_HASH` in Vercel Environment Variables.
 - `npm run dev` – same, with hot reload.
 - `npm test` / `npm run typecheck` – engine & auth tests / type check.

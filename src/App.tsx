@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AdminLogin } from './components/AdminLogin'
 import { AdminSettings, type SettingsTab } from './components/AdminSettings'
+import { defaultBalloonColor } from './components/Balloons'
+import { BalloonColorsPopover } from './components/BalloonColorsPopover'
 import { Controls } from './components/Controls'
 import { Feed, type FeedItem } from './components/Feed'
 import { Scoreboard } from './components/Scoreboard'
@@ -56,8 +58,18 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
   const [paused, setPaused] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general')
-  const { data, groups, commonStandingName, error, loading, reload } = useContestData(!paused, { isAdmin, onUnauthorized })
+  const { data, groups, commonStandingName, balloonColors: serverBalloonColors, error, loading, reload } = useContestData(!paused, { isAdmin, onUnauthorized })
   const nowSec = useNowSec(data)
+  const [draftBalloonColors, setDraftBalloonColors] = useState<Record<string, string> | null>(null)
+
+  const balloonColors = useMemo(() => {
+    const src = draftBalloonColors ?? serverBalloonColors
+    const out: Record<string, string> = {}
+    ;(data?.problems ?? []).forEach((p, i) => {
+      out[p.index] = src[p.index] ?? defaultBalloonColor(i)
+    })
+    return out
+  }, [data?.problems, draftBalloonColors, serverBalloonColors])
 
   const initialUrl = useMemo(readStandingFromLocation, [])
   const [selectedGroupKey, setSelectedGroupKey] = useState<string | null>(initialUrl.group)
@@ -354,6 +366,14 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
           <button onClick={onToggleTheme} title="Toggle theme">{theme === 'dark' ? '☀' : '🌙'}</button>
           {isAdmin && (
             <>
+              <BalloonColorsPopover
+                problems={data.problems}
+                colors={balloonColors}
+                hasDraft={draftBalloonColors !== null}
+                onDraftChange={setDraftBalloonColors}
+                onSaved={reload}
+                onUnauthorized={onUnauthorized}
+              />
               <button onClick={() => openModal('groups')} disabled={!!st} title="Create and manage group standings">
                 👥 Groups{groups.length > 0 ? ` (${groups.length})` : ''}
               </button>
@@ -468,6 +488,7 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
                 move={null}
                 moveMs={moveMs}
                 follow={false}
+                colors={balloonColors}
               />
             </section>
           ))}
@@ -483,6 +504,7 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
             move={st?.move ?? null}
             moveMs={moveMs}
             follow={follow && !!st}
+            colors={balloonColors}
           />
           <Feed items={feed} title={(st ? 'Reveal log' : frozen ? 'Submissions (before freeze)' : 'Latest submissions') + standingSuffix} />
         </main>

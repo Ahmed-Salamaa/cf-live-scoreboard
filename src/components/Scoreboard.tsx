@@ -7,13 +7,13 @@ export const ROW_H = 58
 
 interface CellProps {
   cell: Cell
-  problem: string
+  color: string
   /** Changes when this cell was just updated so the highlight / balloon-pop animation restarts. */
   flashKey: number | null
   active: boolean
 }
 
-function CellView({ cell, problem, flashKey, active }: CellProps) {
+function CellView({ cell, color, flashKey, active }: CellProps) {
   let cls = 'cell'
   let body: React.ReactNode = null
   const minus = cell.rejected > 0 ? <small>−{cell.rejected}</small> : null
@@ -23,7 +23,7 @@ function CellView({ cell, problem, flashKey, active }: CellProps) {
       <>
         <b>{cell.solveMin}</b>
         {cell.rejected > 0 && <small>+{cell.rejected}</small>}
-        {cell.firstSolve && <Balloons problem={problem} pop={flashKey !== null} />}
+        {cell.firstSolve && <Balloons color={color} pop={flashKey !== null} />}
       </>
     )
   } else if (cell.pending > 0) {
@@ -66,9 +66,10 @@ interface RowProps {
   curProblem: string | null
   version: number
   move: RankMove | null
+  colors: Record<string, string>
 }
 
-const RowView = memo(function RowView({ row, index, problems, isCurrent, curProblem, version, move }: RowProps) {
+const RowView = memo(function RowView({ row, index, problems, isCurrent, curProblem, version, move, colors }: RowProps) {
   const delta = move && move.teamId === row.team.id && move.from !== move.to ? move.from - move.to : 0
   return (
     <div className={`row grid${isCurrent ? ' current' : ''}`} style={{ transform: `translateY(${index * ROW_H}px)` }}>
@@ -88,7 +89,7 @@ const RowView = memo(function RowView({ row, index, problems, isCurrent, curProb
       {problems.map((p) => {
         const cell = row.cells[p.index]
         const flashing = isCurrent && curProblem === p.index
-        return <CellView key={p.index} cell={cell} problem={p.index} flashKey={flashing ? version : null} active={isCurrent} />
+        return <CellView key={p.index} cell={cell} color={colors[p.index]} flashKey={flashing ? version : null} active={isCurrent} />
       })}
     </div>
   )
@@ -96,7 +97,7 @@ const RowView = memo(function RowView({ row, index, problems, isCurrent, curProb
 
 function areEqualRow(a: RowProps, b: RowProps) {
   // Re-render only when this row's data, position or highlight state could differ.
-  return a.row === b.row && a.index === b.index && a.isCurrent === b.isCurrent && a.curProblem === b.curProblem && (a.isCurrent ? a.version === b.version : true) && a.move?.teamId === b.move?.teamId && a.problems === b.problems
+  return a.row === b.row && a.index === b.index && a.isCurrent === b.isCurrent && a.curProblem === b.curProblem && (a.isCurrent ? a.version === b.version : true) && a.move?.teamId === b.move?.teamId && a.problems === b.problems && a.colors === b.colors
 }
 
 interface Props {
@@ -109,9 +110,11 @@ interface Props {
   moveMs: number
   /** Scroll the page so the current team stays in view. */
   follow: boolean
+  /** Balloon colour per problem index. */
+  colors: Record<string, string>
 }
 
-export function Scoreboard({ rows, problems, curTeamId, curProblem, version, move, moveMs, follow }: Props) {
+export function Scoreboard({ rows, problems, curTeamId, curProblem, version, move, moveMs, follow, colors }: Props) {
   const np = problems.length
   const rowsRef = useRef<HTMLDivElement>(null)
   const curIndex = curTeamId ? rows.findIndex((r) => r.team.id === curTeamId) : -1
@@ -136,6 +139,7 @@ export function Scoreboard({ rows, problems, curTeamId, curProblem, version, mov
           {problems.map((p) => (
             <div key={p.index} className="ph" title={p.name}>
               {p.index}
+              <i className="sw" style={{ background: colors[p.index] }} />
             </div>
           ))}
         </div>
@@ -153,6 +157,7 @@ export function Scoreboard({ rows, problems, curTeamId, curProblem, version, mov
                 curProblem={curProblem}
                 version={version}
                 move={move}
+                colors={colors}
               />
             ))
           )}

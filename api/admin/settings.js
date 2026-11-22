@@ -47,6 +47,7 @@ export default async function handler(req, res) {
     forcePublicFreeze: body?.forcePublicFreeze,
     commonStandingName: body?.commonStandingName,
     groups: body?.groups,
+    balloonColors: body?.balloonColors,
   }
 
   if (typeof body?.newAdminPassword === 'string' && body.newAdminPassword.length > 0) {

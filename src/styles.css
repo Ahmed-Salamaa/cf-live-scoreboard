@@ -93,7 +93,25 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; al
   grid-template-columns: 52px minmax(190px, 1.8fr) 54px 70px repeat(var(--np), minmax(62px, 1fr));
 }
 .head { height: 36px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); z-index: 8; }
-.head .ph { text-align: center; font-weight: 700; color: var(--text); font-size: 14px; }
+.head .ph { text-align: center; font-weight: 700; color: var(--text); font-size: 14px; display: flex; flex-direction: column; align-items: center; gap: 2px; justify-content: center; }
+.head .sw { width: 18px; height: 5px; border-radius: 3px; display: block; }
+.balloonpick { position: relative; }
+.balloonpick summary { cursor: pointer; list-style: none; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); user-select: none; }
+.balloonpick summary:hover { border-color: var(--accent); }
+.balloonpick summary::-webkit-details-marker { display: none; }
+.balloonpick .pop {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; display: flex; flex-direction: column; gap: 10px; width: 290px;
+  padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px #0006;
+}
+.balloonpick .pop-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.balloonpick .pop-grid label { display: flex; align-items: center; gap: 4px; }
+.balloonpick .pop-grid input[type='color'] { width: 34px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; cursor: pointer; }
+.balloonpick .pop-actions { display: flex; justify-content: flex-end; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
+.balloonpick .pop-actions button { padding: 5px 10px; font-size: 12.5px; }
+.balloonpick .pop-msg { font-size: 12px; }
+.balloonpick .pop-msg.ok { color: #3ddc84; }
+.balloonpick .pop-msg.warn { color: #ffb454; }
+.balloonpick .pop-msg button { padding: 2px 6px; font-size: 11px; margin-left: 4px; }
 .head .solved, .head .penalty { font-size: 11px; font-weight: 500; color: var(--muted); }
 .rows { position: relative; }
 .row {

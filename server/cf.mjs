@@ -143,6 +143,7 @@ export async function getContest({ isAdmin = false, cacheDir = null, settings = 
   const meta = {
     groups: s.groups ?? [],
     commonStandingName: s.commonStandingName || 'Overall',
+    balloonColors: s.balloonColors ?? {},
   }
   if (isAdmin) {
     if (raw.ok && raw.standings && typeof s.freezeMinOverride === 'number') {

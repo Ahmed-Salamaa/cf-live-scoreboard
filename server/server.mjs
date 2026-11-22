@@ -76,6 +76,7 @@ const server = http.createServer(async (req, res) => {
       isAdmin: isAdminRequest(req, settings),
       commonStandingName: settings.commonStandingName || 'Overall',
       groups: settings.groups ?? [],
+      balloonColors: settings.balloonColors ?? {},
     })
   }
 
@@ -146,6 +147,7 @@ const server = http.createServer(async (req, res) => {
       forcePublicFreeze: body?.forcePublicFreeze,
       commonStandingName: body?.commonStandingName,
       groups: body?.groups,
+      balloonColors: body?.balloonColors,
     }
     if (typeof body?.newAdminPassword === 'string' && body.newAdminPassword.length > 0) {
       if (body.newAdminPassword.length < 6) return sendJson(res, { ok: false, error: 'New admin password must be at least 6 characters.' }, 400)

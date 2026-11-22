@@ -98,6 +98,56 @@ function envGroups() {
   }
 }
 
+export function sanitizeBalloonColors(raw, { strict = false } = {}) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    if (strict && raw !== undefined) {
+      const err = new Error('Balloon colors must be an object mapping problem index to hex color.')
+      err.statusCode = 400
+      throw err
+    }
+    return {}
+  }
+  const out = {}
+  let count = 0
+  for (const [k, v] of Object.entries(raw)) {
+    const key = String(k).trim().slice(0, 16)
+    if (!key) continue
+    if (typeof v !== 'string') {
+      if (strict) {
+        const err = new Error(`Invalid color for problem ${key}.`)
+        err.statusCode = 400
+        throw err
+      }
+      continue
+    }
+    let hex = v.trim().toLowerCase()
+    if (/^#[0-9a-f]{3}$/.test(hex)) {
+      hex = `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}`
+    }
+    if (!/^#[0-9a-f]{6}$/.test(hex)) {
+      if (strict) {
+        const err = new Error(`Invalid hex color "${v}" for problem ${key}.`)
+        err.statusCode = 400
+        throw err
+      }
+      continue
+    }
+    out[key] = hex
+    if (++count >= 100) break
+  }
+  return out
+}
+
+function envBalloonColors() {
+  const raw = process.env.CF_BALLOON_COLORS
+  if (!raw) return {}
+  try {
+    return sanitizeBalloonColors(JSON.parse(raw))
+  } catch {
+    return {}
+  }
+}
+
 function envDefaults() {
   return {
     contestId: process.env.CF_CONTEST_ID || '732371',
@@ -108,6 +158,7 @@ function envDefaults() {
     forcePublicFreeze: false,
     commonStandingName: (process.env.CF_COMMON_STANDING_NAME || '').trim() || DEFAULT_COMMON_NAME,
     groups: envGroups(),
+    balloonColors: envBalloonColors(),
     adminPasswordHash: process.env.ADMIN_PASSWORD_HASH || '',
     adminPassword: process.env.ADMIN_PASSWORD || '',
   }
@@ -184,6 +235,7 @@ export async function getSettings() {
     commonStandingName:
       typeof ov.commonStandingName === 'string' && ov.commonStandingName.trim() ? ov.commonStandingName.trim().slice(0, 80) : base.commonStandingName,
     groups: Array.isArray(ov.groups) ? sanitizeGroups(ov.groups) : base.groups,
+    balloonColors: ov.balloonColors && typeof ov.balloonColors === 'object' ? sanitizeBalloonColors(ov.balloonColors) : base.balloonColors,
     adminPasswordHash: typeof ov.adminPasswordHash === 'string' && ov.adminPasswordHash ? ov.adminPasswordHash : base.adminPasswordHash,
     adminPassword: base.adminPassword,
     storage: storageMode(),
@@ -201,6 +253,7 @@ export function toSafeAdminSettings(s) {
     forcePublicFreeze: s.forcePublicFreeze,
     commonStandingName: s.commonStandingName || DEFAULT_COMMON_NAME,
     groups: sanitizeGroups(s.groups ?? []),
+    balloonColors: sanitizeBalloonColors(s.balloonColors ?? {}),
     storage: s.storage,
   }
 }
@@ -260,6 +313,10 @@ export async function updateSettings(patch) {
 
   if (patch.groups !== undefined) {
     next.groups = sanitizeGroups(patch.groups, { strict: true })
+  }
+
+  if (patch.balloonColors !== undefined) {
+    next.balloonColors = sanitizeBalloonColors(patch.balloonColors, { strict: true })
   }
 
   if (typeof patch.adminPasswordHash === 'string' && patch.adminPasswordHash.startsWith('scrypt$')) {

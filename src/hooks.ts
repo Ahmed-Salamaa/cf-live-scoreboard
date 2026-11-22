@@ -17,6 +17,7 @@ export function useContestData(pollingEnabled: boolean, opts: ContestDataOptions
   const [data, setData] = useState<ContestData | null>(null)
   const [groups, setGroups] = useState<StandingGroup[]>([])
   const [commonStandingName, setCommonStandingName] = useState<string>('Overall')
+  const [balloonColors, setBalloonColors] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(enabled)
   const enabledRef = useRef(pollingEnabled)
@@ -24,10 +25,13 @@ export function useContestData(pollingEnabled: boolean, opts: ContestDataOptions
   const onUnauthRef = useRef(onUnauthorized)
   onUnauthRef.current = onUnauthorized
 
-  const applyMeta = useCallback((json: { groups?: unknown; commonStandingName?: unknown }) => {
+  const applyMeta = useCallback((json: { groups?: unknown; commonStandingName?: unknown; balloonColors?: unknown }) => {
     if (Array.isArray(json?.groups)) setGroups(json.groups as StandingGroup[])
     if (typeof json?.commonStandingName === 'string' && json.commonStandingName.trim()) {
       setCommonStandingName(json.commonStandingName.trim())
+    }
+    if (json?.balloonColors && typeof json.balloonColors === 'object' && !Array.isArray(json.balloonColors)) {
+      setBalloonColors(json.balloonColors as Record<string, string>)
     }
   }, [])
 
@@ -88,7 +92,7 @@ export function useContestData(pollingEnabled: boolean, opts: ContestDataOptions
   }, [enabled, pollingEnabled, live, load])
 
   const reload = useCallback(() => load(false), [load])
-  return { data, groups, commonStandingName, error, loading, reload }
+  return { data, groups, commonStandingName, balloonColors, error, loading, reload }
 }
 
 export function useAdminSession(active: boolean) {

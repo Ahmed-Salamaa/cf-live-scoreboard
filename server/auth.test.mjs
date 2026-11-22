@@ -13,7 +13,7 @@ import {
   verifySessionPayload,
 } from './auth.mjs'
 import { sanitizeForPublic } from './cf.mjs'
-import { sanitizeGroups, toSafeAdminSettings } from './settings.mjs'
+import { sanitizeBalloonColors, sanitizeGroups, toSafeAdminSettings } from './settings.mjs'
 
 describe('admin auth', () => {
   const origPass = process.env.ADMIN_PASSWORD
@@ -185,10 +185,22 @@ describe('toSafeAdminSettings', () => {
     expect(safe.hasSecret).toBe(true)
     expect(safe.commonStandingName).toBe('Overall')
     expect(safe.groups).toEqual([])
+    expect(safe.balloonColors).toEqual({})
     expect(safe).not.toHaveProperty('apiKey')
     expect(safe).not.toHaveProperty('apiSecret')
     expect(safe).not.toHaveProperty('adminPasswordHash')
     expect(safe).not.toHaveProperty('adminPassword')
+  })
+})
+
+describe('sanitizeBalloonColors', () => {
+  it('normalizes valid 3- and 6-digit hex colors and rejects invalid values in strict mode', () => {
+    expect(sanitizeBalloonColors({ A: '#E5484D', B: '#0f0', C: 'bad' })).toEqual({
+      A: '#e5484d',
+      B: '#00ff00',
+    })
+    expect(() => sanitizeBalloonColors({ A: 'not-a-color' }, { strict: true })).toThrow()
+    expect(() => sanitizeBalloonColors(['#ffffff'], { strict: true })).toThrow()
   })
 })
 

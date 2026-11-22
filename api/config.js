@@ -15,6 +15,7 @@ export default async function handler(req, res) {
       isAdmin: isAdminRequest(req, settings),
       commonStandingName: settings.commonStandingName || 'Overall',
       groups: settings.groups ?? [],
+      balloonColors: settings.balloonColors ?? {},
     }),
   )
 }
