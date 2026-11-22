@@ -40,7 +40,7 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); }
-button, input { font: inherit; color: inherit; }
+button, input, select { font: inherit; color: inherit; }
 button {
   background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; cursor: pointer;
 }
@@ -291,3 +291,13 @@ footer { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 12px; font-size:
 .picker-item.checked { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .picker-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .picker-empty { font-size: 12px; padding: 8px; }
+
+.standing-select-wrap { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.standing-select {
+  background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px;
+  color: var(--text); font-size: 13.5px; cursor: pointer; max-width: 220px;
+}
+.standing-select:hover:not(:disabled) { border-color: var(--accent); }
+.standing-select:disabled { opacity: 0.45; cursor: not-allowed; }
+.vercel-sync-hint { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; font-size: 12.5px; }
+.vercel-sync-hint span { flex: 1 1 280px; }

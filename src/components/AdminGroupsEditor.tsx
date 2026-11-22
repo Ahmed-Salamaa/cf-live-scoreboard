@@ -21,6 +21,7 @@ interface Props {
   groups: GroupDraft[]
   onChangeGroups(next: GroupDraft[]): void
   teams: Team[]
+  storage: 'redis' | 'file' | 'memory'
 }
 
 function addTeamToMembers(members: string[], team: Team): string[] {
@@ -44,7 +45,7 @@ export function makeGroupDraft(g?: Partial<StandingGroup>): GroupDraft {
   }
 }
 
-export function AdminGroupsEditor({ commonStandingName, onCommonStandingName, groups, onChangeGroups, teams }: Props) {
+export function AdminGroupsEditor({ commonStandingName, onCommonStandingName, groups, onChangeGroups, teams, storage }: Props) {
   const [textByKey, setTextByKey] = useState<Record<string, string>>(() => {
     const map: Record<string, string> = {}
     for (const g of groups) map[g.key] = g.members.join('\n')
@@ -52,6 +53,7 @@ export function AdminGroupsEditor({ commonStandingName, onCommonStandingName, gr
   })
   const [pickerKey, setPickerKey] = useState<string | null>(() => groups[0]?.key ?? null)
   const [search, setSearch] = useState('')
+  const [copiedEnv, setCopiedEnv] = useState(false)
 
   const unassignedTeams = useMemo(() => findUnassignedTeams(teams, groups), [teams, groups])
 
@@ -110,8 +112,32 @@ export function AdminGroupsEditor({ commonStandingName, onCommonStandingName, gr
     )
   }, [teams, search])
 
+  const copyCfGroups = async () => {
+    const compact = groups
+      .filter((g) => g.name.trim())
+      .map((g) => ({ ...(g.id ? { id: g.id } : {}), name: g.name.trim(), members: g.members }))
+    try {
+      await navigator.clipboard?.writeText(JSON.stringify(compact))
+      setCopiedEnv(true)
+      setTimeout(() => setCopiedEnv(false), 2500)
+    } catch {
+      /* ignore clipboard error */
+    }
+  }
+
   return (
     <div className="groups-editor">
+      {storage === 'memory' && groups.length > 0 && (
+        <div className="notice warn vercel-sync-hint">
+          <span>
+            ⚠ Running on Vercel without Redis: saving here only updates this serverless instance. Add Upstash Redis env vars or copy{' '}
+            <code>CF_GROUPS</code> into Vercel Environment Variables so the public page sees these groups.
+          </span>
+          <button type="button" onClick={copyCfGroups}>
+            {copiedEnv ? '✓ Copied CF_GROUPS' : 'Copy CF_GROUPS JSON'}
+          </button>
+        </div>
+      )}
       <div className="common-row">
         <label>
           Common Standing Name <span className="muted">(always shown alongside groups)</span>

@@ -87,3 +87,44 @@ export function findUnassignedTeams(teams: readonly Team[], groups: readonly Sta
   const sets = groups.map(memberSetOf)
   return teams.filter((t) => !sets.some((s) => teamMatchesSet(t, s)))
 }
+
+export interface StandingRoute {
+  isAdmin: boolean
+  group: string | null
+  viewAll: boolean
+}
+
+/** Parse either path URLs (/group/<id>, /all, /admin/group/<id>, /admin/all) or query URLs (?group=<id>, ?view=all). */
+export function parseStandingRoute(pathname: string, search: string): StandingRoute {
+  const clean = pathname.replace(/\/+$/, '') || '/'
+  const isAdmin = /^\/admin(\/|$)/.test(clean)
+  const sub = isAdmin ? clean.slice('/admin'.length) || '/' : clean
+  if (sub === '/all') return { isAdmin, group: null, viewAll: true }
+  if (sub.startsWith('/group/')) {
+    const raw = sub.slice('/group/'.length)
+    try {
+      const decoded = decodeURIComponent(raw).trim()
+      if (decoded) return { isAdmin, group: decoded, viewAll: false }
+    } catch {
+      if (raw.trim()) return { isAdmin, group: raw.trim(), viewAll: false }
+    }
+  }
+  const sp = new URLSearchParams(search)
+  if (sp.get('view') === 'all') return { isAdmin, group: null, viewAll: true }
+  const qGroup = sp.get('group')?.trim() || null
+  return { isAdmin, group: qGroup, viewAll: false }
+}
+
+export function buildStandingUrl(opts: { isAdmin: boolean; groupId: string | null; viewAll: boolean; search?: string }): string {
+  const base = opts.isAdmin ? '/admin' : ''
+  const nextPath = opts.viewAll
+    ? `${base}/all`
+    : opts.groupId
+      ? `${base}/group/${encodeURIComponent(opts.groupId)}`
+      : base || '/'
+  const sp = new URLSearchParams(opts.search || '')
+  sp.delete('group')
+  sp.delete('view')
+  const qs = sp.toString()
+  return qs ? `${nextPath}?${qs}` : nextPath
+}

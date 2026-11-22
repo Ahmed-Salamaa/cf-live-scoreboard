@@ -3,7 +3,7 @@ import { computeBoard, firstSolves, subVisual, verifyAgainstOfficial } from './s
 import { initReveal, pickNext, resolveCurrent, revealAll, stateFn } from './reveal'
 import { normalize } from './codeforces'
 import { makeDemo } from './demo'
-import { findUnassignedTeams, findUnmatchedMembers, parseMembersText, scopeContestToGroup } from './groups'
+import { buildStandingUrl, findUnassignedTeams, findUnmatchedMembers, parseMembersText, parseStandingRoute, scopeContestToGroup } from './groups'
 import type { ContestData, StandingGroup, Submission } from './types'
 
 let nextId = 1
@@ -329,5 +329,21 @@ describe('standing groups', () => {
     const emptyScoped = scopeContestToGroup(d, { id: 'empty', name: 'Empty', members: ['nobody'] })
     expect(computeBoard(emptyScoped, final)).toEqual([])
     expect(pickNext(emptyScoped, initReveal(emptyScoped, 240 * 60)).phase).toBe('finished')
+  })
+
+  it('parses and builds path-based and query-based standing URLs cleanly', () => {
+    expect(parseStandingRoute('/', '')).toEqual({ isAdmin: false, group: null, viewAll: false })
+    expect(parseStandingRoute('/group/div-1', '')).toEqual({ isAdmin: false, group: 'div-1', viewAll: false })
+    expect(parseStandingRoute('/all', '')).toEqual({ isAdmin: false, group: null, viewAll: true })
+    expect(parseStandingRoute('/admin/group/div-1', '')).toEqual({ isAdmin: true, group: 'div-1', viewAll: false })
+    expect(parseStandingRoute('/admin/all', '')).toEqual({ isAdmin: true, group: null, viewAll: true })
+    expect(parseStandingRoute('/', '?group=div-2')).toEqual({ isAdmin: false, group: 'div-2', viewAll: false })
+    expect(parseStandingRoute('/admin', '?view=all')).toEqual({ isAdmin: true, group: null, viewAll: true })
+
+    expect(buildStandingUrl({ isAdmin: false, groupId: null, viewAll: false, search: '?group=old&demo=1' })).toBe('/?demo=1')
+    expect(buildStandingUrl({ isAdmin: false, groupId: 'div-1', viewAll: false, search: '?demo=1' })).toBe('/group/div-1?demo=1')
+    expect(buildStandingUrl({ isAdmin: false, groupId: null, viewAll: true })).toBe('/all')
+    expect(buildStandingUrl({ isAdmin: true, groupId: 'div-1', viewAll: false })).toBe('/admin/group/div-1')
+    expect(buildStandingUrl({ isAdmin: true, groupId: null, viewAll: true })).toBe('/admin/all')
   })
 })

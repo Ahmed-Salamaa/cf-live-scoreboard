@@ -4,7 +4,7 @@ import { AdminSettings, type SettingsTab } from './components/AdminSettings'
 import { Controls } from './components/Controls'
 import { Feed, type FeedItem } from './components/Feed'
 import { Scoreboard } from './components/Scoreboard'
-import { filterTeamsForGroup, scopeContestToGroup } from './engine/groups'
+import { buildStandingUrl, filterTeamsForGroup, parseStandingRoute, scopeContestToGroup } from './engine/groups'
 import { computeBoard, firstSolves, subVisual, verdictLabel, verifyAgainstOfficial, type StateOf } from './engine/scoring'
 import { stateFn } from './engine/reveal'
 import type { ContestData, Row } from './engine/types'
@@ -31,25 +31,16 @@ const lsSet = (k: string, v: string) => {
   }
 }
 
-function readStandingUrl() {
-  const sp = new URLSearchParams(window.location.search)
-  return {
-    group: sp.get('group') || null,
-    viewAll: sp.get('view') === 'all',
-  }
+function readStandingFromLocation() {
+  return parseStandingRoute(window.location.pathname, window.location.search)
 }
 
-function syncStandingUrl(group: string | null, viewAll: boolean) {
-  const url = new URL(window.location.href)
-  if (viewAll) {
-    url.searchParams.set('view', 'all')
-    url.searchParams.delete('group')
-  } else {
-    url.searchParams.delete('view')
-    if (group) url.searchParams.set('group', group)
-    else url.searchParams.delete('group')
+function syncStandingUrl(isAdmin: boolean, groupId: string | null, viewAll: boolean) {
+  const next = buildStandingUrl({ isAdmin, groupId, viewAll, search: window.location.search })
+  const current = window.location.pathname + window.location.search
+  if (next !== current) {
+    window.history.pushState(null, '', next)
   }
-  window.history.replaceState(null, '', url.pathname + url.search + url.hash)
 }
 
 interface PageProps {
@@ -68,9 +59,19 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
   const { data, groups, commonStandingName, error, loading, reload } = useContestData(!paused, { isAdmin, onUnauthorized })
   const nowSec = useNowSec(data)
 
-  const initialUrl = useMemo(readStandingUrl, [])
+  const initialUrl = useMemo(readStandingFromLocation, [])
   const [selectedGroupKey, setSelectedGroupKey] = useState<string | null>(initialUrl.group)
   const [viewAll, setViewAll] = useState<boolean>(initialUrl.viewAll)
+
+  useEffect(() => {
+    const onPop = () => {
+      const next = readStandingFromLocation()
+      setSelectedGroupKey(next.group)
+      setViewAll(next.viewAll)
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
 
   const activeGroup = useMemo(() => {
     if (!selectedGroupKey || groups.length === 0) return null
@@ -204,7 +205,7 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
     if (st) return
     setViewAll(false)
     setSelectedGroupKey(groupId)
-    syncStandingUrl(groupId, false)
+    syncStandingUrl(isAdmin, groupId, false)
   }
 
   const toggleViewAll = () => {
@@ -212,7 +213,18 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
     const next = !viewAll
     setViewAll(next)
     if (next) setSelectedGroupKey(null)
-    syncStandingUrl(next ? null : selectedGroupKey, next)
+    syncStandingUrl(isAdmin, next ? null : selectedGroupKey, next)
+  }
+
+  const selectStandingOption = (val: string) => {
+    if (st) return
+    if (val === '__all__') {
+      setViewAll(true)
+      setSelectedGroupKey(null)
+      syncStandingUrl(isAdmin, null, true)
+    } else {
+      selectStanding(val || null)
+    }
   }
 
   if (loading && !data) return <div className="center">Loading contest…</div>
@@ -295,6 +307,26 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
         </div>
         <div className="tools">
           <span className="clock" title="Contest time">⏱ {running ? hm(nowSec) : hm(data.contest.durationSec)}</span>
+          {groups.length > 0 && (
+            <label className="standing-select-wrap" title="Switch standing & URL">
+              <span>Standing</span>
+              <select
+                className="standing-select"
+                aria-label="Standing"
+                disabled={!!st}
+                value={effectiveViewAll ? '__all__' : activeGroup?.id ?? ''}
+                onChange={(e) => selectStandingOption(e.target.value)}
+              >
+                <option value="">{commonStandingName} ({data.teams.length})</option>
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name} ({groupCounts.get(g.id) ?? 0})
+                  </option>
+                ))}
+                <option value="__all__">All standings together</option>
+              </select>
+            </label>
+          )}
           {isAdmin && (
             <>
               <label title="Length of the frozen (blind) period">
@@ -330,7 +362,7 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
               </button>
               <a
                 className="btn-link"
-                href={activeGroup ? `/?group=${encodeURIComponent(activeGroup.id)}` : effectiveViewAll ? '/?view=all' : '/'}
+                href={buildStandingUrl({ isAdmin: false, groupId: activeGroup?.id ?? null, viewAll: effectiveViewAll, search: window.location.search })}
                 target="_blank"
                 rel="noreferrer"
                 title="Open public user scoreboard"

@@ -291,6 +291,7 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
                 groups={groupDrafts}
                 onChangeGroups={setGroupDrafts}
                 teams={teams}
+                storage={storage}
               />
             )}
 
