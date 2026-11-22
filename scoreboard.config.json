@@ -1,1 +1,16 @@
-{}
+{
+  "contestId": "687847",
+  "asManager": true,
+  "freezeMinOverride": null,
+  "forcePublicFreeze": false,
+  "contestTitleOverride": "",
+  "showMembers": true,
+  "commonStandingName": "Overall",
+  "groups": [
+    {
+      "id": "group-1",
+      "name": "Group 1",
+      "members": []
+    }
+  ]
+}
