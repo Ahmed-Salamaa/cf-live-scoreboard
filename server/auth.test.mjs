@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import {
   JWT_ABSOLUTE_MAX_SEC,
@@ -14,7 +17,7 @@ import {
   verifySessionPayload,
 } from './auth.mjs'
 import { sanitizeForPublic } from './cf.mjs'
-import { sanitizeBalloonColors, sanitizeGroups, toSafeAdminSettings } from './settings.mjs'
+import { getSettings, sanitizeBalloonColors, sanitizeGroups, storageMode, toSafeAdminSettings, updateSettings } from './settings.mjs'
 
 describe('admin auth', () => {
   const origPass = process.env.ADMIN_PASSWORD
@@ -213,6 +216,79 @@ describe('sanitizeBalloonColors', () => {
     })
     expect(() => sanitizeBalloonColors({ A: 'not-a-color' }, { strict: true })).toThrow()
     expect(() => sanitizeBalloonColors(['#ffffff'], { strict: true })).toThrow()
+  })
+})
+
+describe('file-backed config separation', () => {
+  const origSettings = process.env.SETTINGS_FILE
+  const origConfig = process.env.CONFIG_FILE
+  const origVercel = process.env.VERCEL
+  const origGhToken = process.env.GITHUB_TOKEN
+  const origGhRepo = process.env.GITHUB_REPO
+  let tmpDir
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-settings-unit-'))
+    process.env.SETTINGS_FILE = path.join(tmpDir, 'secrets.json')
+    process.env.CONFIG_FILE = path.join(tmpDir, 'scoreboard.config.json')
+    delete process.env.VERCEL
+    delete process.env.GITHUB_TOKEN
+    delete process.env.GITHUB_REPO
+  })
+
+  afterEach(() => {
+    if (origSettings === undefined) delete process.env.SETTINGS_FILE
+    else process.env.SETTINGS_FILE = origSettings
+    if (origConfig === undefined) delete process.env.CONFIG_FILE
+    else process.env.CONFIG_FILE = origConfig
+    if (origVercel === undefined) delete process.env.VERCEL
+    else process.env.VERCEL = origVercel
+    if (origGhToken === undefined) delete process.env.GITHUB_TOKEN
+    else process.env.GITHUB_TOKEN = origGhToken
+    if (origGhRepo === undefined) delete process.env.GITHUB_REPO
+    else process.env.GITHUB_REPO = origGhRepo
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  })
+
+  it('writes non-secret settings to scoreboard.config.json and keeps secrets in SETTINGS_FILE', async () => {
+    expect(storageMode()).toBe('file')
+    await updateSettings({
+      contestId: '733329',
+      apiKey: 'secret-key',
+      apiSecret: 'secret-val',
+      contestTitleOverride: 'Finals 2026',
+      groups: [{ name: 'Div 1', members: ['alice'] }],
+      balloonColors: { A: '#ff0000' },
+    })
+
+    const pubCfg = JSON.parse(fs.readFileSync(process.env.CONFIG_FILE, 'utf8'))
+    const secCfg = JSON.parse(fs.readFileSync(process.env.SETTINGS_FILE, 'utf8'))
+
+    expect(pubCfg.contestId).toBe('733329')
+    expect(pubCfg.contestTitleOverride).toBe('Finals 2026')
+    expect(pubCfg.groups).toEqual([{ id: 'div-1', name: 'Div 1', members: ['alice'] }])
+    expect(pubCfg.balloonColors).toEqual({ A: '#ff0000' })
+    expect(pubCfg).not.toHaveProperty('apiKey')
+    expect(pubCfg).not.toHaveProperty('apiSecret')
+    expect(pubCfg).not.toHaveProperty('adminPasswordHash')
+
+    expect(secCfg.apiKey).toBe('secret-key')
+    expect(secCfg.apiSecret).toBe('secret-val')
+    expect(secCfg).not.toHaveProperty('groups')
+    expect(secCfg).not.toHaveProperty('balloonColors')
+
+    const loaded = await getSettings({ fresh: true })
+    expect(loaded.contestId).toBe('733329')
+    expect(loaded.apiKey).toBe('secret-key')
+    expect(loaded.groups.length).toBe(1)
+  })
+
+  it('uses github storage mode when GITHUB_TOKEN and repo are configured and blocks secret commits', async () => {
+    process.env.VERCEL = '1'
+    process.env.GITHUB_TOKEN = 'ghp_test'
+    process.env.GITHUB_REPO = 'Ahmed-Salamaa/cf-live-scoreboard'
+    expect(storageMode()).toBe('github')
+    await expect(updateSettings({ apiSecret: 'should-block' })).rejects.toThrow(/Environment Variables/)
   })
 })
 

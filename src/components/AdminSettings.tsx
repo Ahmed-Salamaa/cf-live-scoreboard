@@ -7,6 +7,7 @@ interface SafeSettings {
   contestId: string
   hasKey: boolean
   hasSecret: boolean
+  canEditSecrets: boolean
   asManager: boolean
   freezeMinOverride: number | null
   forcePublicFreeze: boolean
@@ -15,7 +16,7 @@ interface SafeSettings {
   commonStandingName: string
   groups: StandingGroup[]
   balloonColors: Record<string, string>
-  storage: 'redis' | 'file' | 'memory'
+  storage: 'redis' | 'github' | 'file' | 'memory'
 }
 
 export type SettingsTab = 'general' | 'problems' | 'groups'
@@ -62,7 +63,9 @@ export function AdminSettings({
   const [commonStandingName, setCommonStandingName] = useState('Overall')
   const [groupDrafts, setGroupDrafts] = useState<GroupDraft[]>([])
   const [colorOverrides, setColorOverrides] = useState<Record<string, string>>({})
-  const [storage, setStorage] = useState<'redis' | 'file' | 'memory'>('file')
+  const [canEditSecrets, setCanEditSecrets] = useState(true)
+  const [storage, setStorage] = useState<'redis' | 'github' | 'file' | 'memory'>('file')
+  const [copiedConfig, setCopiedConfig] = useState(false)
   const [dirtyGeneral, setDirtyGeneral] = useState(false)
   const [dirtyColors, setDirtyColors] = useState(false)
   const [dirtyGroups, setDirtyGroups] = useState(false)
@@ -123,6 +126,7 @@ export function AdminSettings({
         setCommonStandingName(s.commonStandingName || 'Overall')
         setGroupDrafts((s.groups ?? []).map((g) => makeGroupDraft(g)))
         setColorOverrides(s.balloonColors ?? {})
+        setCanEditSecrets(s.canEditSecrets !== false)
         setStorage(s.storage)
       })
       .catch((e) => {
@@ -160,6 +164,7 @@ export function AdminSettings({
     setColorOverrides(s.balloonColors ?? {})
     setSaveSeq((n) => n + 1)
     setNewAdminPassword('')
+    setCanEditSecrets(s.canEditSecrets !== false)
     setStorage(s.storage)
     setDirtyGeneral(false)
     setDirtyColors(false)
@@ -231,15 +236,17 @@ export function AdminSettings({
       const payload: Record<string, unknown> = {}
       if (sendGeneral) {
         payload.contestId = contestId.trim()
-        payload.apiKey = apiKey.trim() || undefined
-        payload.apiSecret = apiSecret.trim() || undefined
-        payload.clearCredentials = clearCredentials
+        if (canEditSecrets) {
+          payload.apiKey = apiKey.trim() || undefined
+          payload.apiSecret = apiSecret.trim() || undefined
+          payload.clearCredentials = clearCredentials
+          payload.newAdminPassword = newAdminPassword || undefined
+        }
         payload.asManager = asManager
         payload.freezeMinOverride = freezeMinOverride.trim() === '' ? null : Number(freezeMinOverride)
         payload.forcePublicFreeze = forcePublicFreeze
         payload.contestTitleOverride = contestTitleOverride
         payload.showMembers = showMembers
-        payload.newAdminPassword = newAdminPassword || undefined
       }
       if (sendColors) {
         payload.balloonColors = colorOverrides
@@ -273,6 +280,46 @@ export function AdminSettings({
 
   const syncedProblems = syncResult?.problems?.length ? syncResult.problems : problems
   const hasMultipleDirty = [dirtyGeneral, dirtyColors, dirtyGroups].filter(Boolean).length > 1
+  const editorStorage: 'redis' | 'file' | 'memory' = storage === 'github' ? 'redis' : storage
+
+  const buildConfigJson = () =>
+    JSON.stringify(
+      {
+        contestId: contestId.trim() || '732371',
+        asManager,
+        freezeMinOverride: freezeMinOverride.trim() === '' ? null : Number(freezeMinOverride),
+        forcePublicFreeze,
+        contestTitleOverride: contestTitleOverride.trim(),
+        showMembers,
+        commonStandingName: commonStandingName.trim() || 'Overall',
+        groups: groupDrafts
+          .filter((g) => g.name.trim())
+          .map((g) => ({ ...(g.id ? { id: g.id } : {}), name: g.name.trim(), members: g.members })),
+        balloonColors: colorOverrides,
+      },
+      null,
+      2,
+    ) + '\n'
+
+  const copyConfigFile = async () => {
+    try {
+      await navigator.clipboard?.writeText(buildConfigJson())
+      setCopiedConfig(true)
+      setTimeout(() => setCopiedConfig(false), 2500)
+    } catch {
+      /* ignore clipboard error */
+    }
+  }
+
+  const downloadConfigFile = () => {
+    const blob = new Blob([buildConfigJson()], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'scoreboard.config.json'
+    a.click()
+    URL.revokeObjectURL(url)
+  }
 
   return (
     <div
@@ -288,9 +335,11 @@ export function AdminSettings({
             <span className="muted storage-hint">
               {storage === 'redis'
                 ? 'Storage: Redis / Vercel KV (persistent)'
-                : storage === 'file'
-                  ? 'Storage: local file (data/settings.json)'
-                  : 'Storage: in-memory on Vercel (add Upstash Redis / Vercel KV env vars to persist across cold starts)'}
+                : storage === 'github'
+                  ? 'Config file: scoreboard.config.json (auto-commits directly to GitHub repo)'
+                  : storage === 'file'
+                    ? 'Config file: scoreboard.config.json (saves directly to repo file; secrets in data/settings.json)'
+                    : 'Vercel read-only disk: add GITHUB_TOKEN env var to auto-commit scoreboard.config.json, or export the file below'}
             </span>
           </div>
           <button type="button" onClick={onClose} disabled={saving} title="Close">✕</button>
@@ -382,14 +431,20 @@ export function AdminSettings({
                   </div>
                 )}
 
+                {!canEditSecrets && (
+                  <div className="notice">
+                    ℹ Secrets (Codeforces API Key/Secret &amp; Admin Password) are managed in Vercel Environment Variables so they are never committed to <code>scoreboard.config.json</code>.
+                  </div>
+                )}
+
                 <label>
                   Codeforces API Key {hasKey ? <span className="muted">(configured)</span> : <span className="muted">(not set)</span>}
                   <input
                     type="password"
                     autoComplete="new-password"
-                    placeholder={hasKey ? '•••••••• (leave blank to keep current)' : 'Enter API key'}
+                    placeholder={!canEditSecrets ? 'Managed in Vercel Env Vars' : hasKey ? '•••••••• (leave blank to keep current)' : 'Enter API key'}
                     value={apiKey}
-                    disabled={clearCredentials}
+                    disabled={clearCredentials || !canEditSecrets}
                     onChange={(e) => {
                       setDirtyGeneral(true)
                       setApiKey(e.target.value)
@@ -402,9 +457,9 @@ export function AdminSettings({
                   <input
                     type="password"
                     autoComplete="new-password"
-                    placeholder={hasSecret ? '•••••••• (leave blank to keep current)' : 'Enter API secret'}
+                    placeholder={!canEditSecrets ? 'Managed in Vercel Env Vars' : hasSecret ? '•••••••• (leave blank to keep current)' : 'Enter API secret'}
                     value={apiSecret}
-                    disabled={clearCredentials}
+                    disabled={clearCredentials || !canEditSecrets}
                     onChange={(e) => {
                       setDirtyGeneral(true)
                       setApiSecret(e.target.value)
@@ -412,21 +467,23 @@ export function AdminSettings({
                   />
                 </label>
 
-                <label className="check-row">
-                  <input
-                    type="checkbox"
-                    checked={clearCredentials}
-                    onChange={(e) => {
-                      setDirtyGeneral(true)
-                      setClearCredentials(e.target.checked)
-                      if (e.target.checked) {
-                        setApiKey('')
-                        setApiSecret('')
-                      }
-                    }}
-                  />
-                  Clear stored API key &amp; secret
-                </label>
+                {canEditSecrets && (
+                  <label className="check-row">
+                    <input
+                      type="checkbox"
+                      checked={clearCredentials}
+                      onChange={(e) => {
+                        setDirtyGeneral(true)
+                        setClearCredentials(e.target.checked)
+                        if (e.target.checked) {
+                          setApiKey('')
+                          setApiSecret('')
+                        }
+                      }}
+                    />
+                    Clear stored API key &amp; secret
+                  </label>
+                )}
 
                 <label className="check-row">
                   <input
@@ -492,19 +549,21 @@ export function AdminSettings({
                   Show contestant handles under team names
                 </label>
 
-                <label>
-                  Change Admin Password <span className="muted">(optional — stored as salted scrypt hash)</span>
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    placeholder="Leave blank to keep current password"
-                    value={newAdminPassword}
-                    onChange={(e) => {
-                      setDirtyGeneral(true)
-                      setNewAdminPassword(e.target.value)
-                    }}
-                  />
-                </label>
+                {canEditSecrets && (
+                  <label>
+                    Change Admin Password <span className="muted">(optional — stored as salted scrypt hash)</span>
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      placeholder="Leave blank to keep current password"
+                      value={newAdminPassword}
+                      onChange={(e) => {
+                        setDirtyGeneral(true)
+                        setNewAdminPassword(e.target.value)
+                      }}
+                    />
+                  </label>
+                )}
               </>
             ) : tab === 'problems' ? (
               <AdminProblemsEditor
@@ -519,7 +578,7 @@ export function AdminSettings({
                 syncResult={syncResult}
                 syncError={syncError}
                 onSync={runSync}
-                storage={storage}
+                storage={editorStorage}
               />
             ) : (
               <AdminGroupsEditor
@@ -534,12 +593,20 @@ export function AdminSettings({
                   setGroupDrafts(next)
                 }}
                 teams={teams}
-                storage={storage}
+                storage={editorStorage}
                 saveSeq={saveSeq}
               />
             )}
 
             <div className="modal-actions">
+              <div className="modal-export-btns">
+                <button type="button" onClick={copyConfigFile} title="Copy scoreboard.config.json content">
+                  {copiedConfig ? '✓ Copied config file' : 'Copy scoreboard.config.json'}
+                </button>
+                <button type="button" onClick={downloadConfigFile} title="Download scoreboard.config.json">
+                  ↓ Download JSON
+                </button>
+              </div>
               <button type="button" onClick={onClose} disabled={saving}>Close</button>
               <button type="submit" className="primary" disabled={saving}>
                 {saving

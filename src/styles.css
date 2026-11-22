@@ -240,7 +240,9 @@ footer { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 12px; font-size:
 }
 .settings-form input:focus { outline: none; border-color: var(--accent); }
 .settings-form label.check-row { flex-direction: row; align-items: center; gap: 8px; font-weight: 400; cursor: pointer; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.modal-export-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-right: auto; }
+.modal-export-btns button { font-size: 12px; padding: 5px 9px; }
 
 /* ---- standings bar & multi-standings ---- */
 .standings-bar {
