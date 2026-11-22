@@ -6,11 +6,5 @@
   "contestTitleOverride": "",
   "showMembers": true,
   "commonStandingName": "Overall",
-  "groups": [
-    {
-      "id": "group-1",
-      "name": "Group 1",
-      "members": []
-    }
-  ]
+  "groups": []
 }
