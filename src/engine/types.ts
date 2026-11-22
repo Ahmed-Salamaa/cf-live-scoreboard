@@ -7,6 +7,8 @@ export interface Team {
 export interface Problem {
   index: string
   name: string
+  rating?: number
+  tags?: string[]
 }
 
 export interface Submission {

@@ -22,9 +22,9 @@ function Balloon({ color, delay, shade }: { color: string; delay: number; shade?
 }
 
 /** Two balloons in the problem's colour, shown next to the first accepted solve. `pop` plays the entrance burst. */
-export function Balloons({ color, pop }: { color: string; pop: boolean }) {
+export function Balloons({ color, pop, inline = false }: { color: string; pop: boolean; inline?: boolean }) {
   return (
-    <span className={`balloons${pop ? ' pop' : ''}`} title="First solve!">
+    <span className={`balloons${pop ? ' pop' : ''}${inline ? ' inline' : ''}`} title="First solve!">
       <Balloon color={color} delay={0} />
       <Balloon color={color} delay={0.6} shade />
     </span>

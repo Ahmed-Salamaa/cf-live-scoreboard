@@ -319,3 +319,44 @@ footer { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 12px; font-size:
 .standing-select:disabled { opacity: 0.45; cursor: not-allowed; }
 .vercel-sync-hint { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; font-size: 12.5px; }
 .vercel-sync-hint span { flex: 1 1 280px; }
+
+/* ---- inline feed balloons & problems studio ---- */
+.balloons.inline { position: static; display: inline-flex; align-items: center; }
+.contest-sync-row { display: flex; gap: 8px; align-items: flex-end; }
+.contest-sync-row label { flex: 1 1 auto; }
+.contest-sync-row button { white-space: nowrap; height: 36px; }
+.sync-box {
+  background: var(--panel2); border: 1px solid #3ddc8466; border-radius: 8px; padding: 9px 12px;
+  display: flex; flex-direction: column; gap: 4px; font-size: 13px;
+}
+
+.problems-editor { display: flex; flex-direction: column; gap: 12px; max-height: 62vh; overflow-y: auto; padding-right: 4px; }
+.sync-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.problem-list { display: flex; flex-direction: column; gap: 8px; }
+.problem-row {
+  background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+  display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
+}
+.problem-meta { display: flex; align-items: center; gap: 10px; min-width: 180px; flex: 1 1 220px; }
+.problem-idx {
+  min-width: 34px; height: 34px; padding: 0 6px; border-radius: 8px; border: 2px solid var(--line);
+  display: grid; place-items: center; font-weight: 700; font-size: 15px; background: var(--panel);
+}
+.problem-info { display: flex; flex-direction: column; min-width: 0; font-size: 13px; }
+.problem-info b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.problem-info span { font-size: 12px; }
+
+.problem-color-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.preset-dots { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.preset-dot {
+  width: 16px; height: 16px; padding: 0; border-radius: 999px; border: 2px solid transparent; cursor: pointer;
+}
+.preset-dot.active { border-color: #fff; box-shadow: 0 0 0 1px var(--accent); }
+.problem-color-controls input[type='color'] {
+  width: 34px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; cursor: pointer;
+}
+.problem-color-controls .hex-input { width: 82px !important; font-family: monospace; font-size: 12.5px; padding: 5px 7px !important; }
+.reset-one { padding: 4px 8px; font-size: 12px; }
+.add-problem-row { display: flex; gap: 8px; align-items: center; padding-top: 4px; }
+.add-problem-row input { flex: 1 1 auto; }
+.add-problem-row button { white-space: nowrap; }

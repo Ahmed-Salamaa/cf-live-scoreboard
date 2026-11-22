@@ -194,6 +194,8 @@ describe('toSafeAdminSettings', () => {
     expect(safe.hasKey).toBe(true)
     expect(safe.hasSecret).toBe(true)
     expect(safe.commonStandingName).toBe('Overall')
+    expect(safe.contestTitleOverride).toBe('')
+    expect(safe.showMembers).toBe(true)
     expect(safe.groups).toEqual([])
     expect(safe.balloonColors).toEqual({})
     expect(safe).not.toHaveProperty('apiKey')

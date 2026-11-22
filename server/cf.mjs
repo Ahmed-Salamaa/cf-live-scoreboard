@@ -139,6 +139,47 @@ async function getRawContest(settings, cacheDir) {
   return inflight
 }
 
+export async function syncContest({ contestId, apiKey, apiSecret, asManager, cacheDir = null, persist = false } = {}) {
+  const data = await fetchAll(contestId, apiKey, apiSecret, asManager)
+  const payload = { ok: true, source: 'live', fetchedAt: Date.now(), ...data }
+  if (persist) {
+    const secretHash = apiSecret ? crypto.createHash('sha256').update(apiSecret).digest('hex').slice(0, 12) : ''
+    const cacheKey = `${contestId}:${apiKey}:${secretHash}:${asManager}`
+    cached = { at: Date.now(), cacheKey, payload }
+    if (cacheDir) {
+      try {
+        const cacheFile = path.join(cacheDir, `contest-${contestId}.json`)
+        fs.mkdirSync(path.dirname(cacheFile), { recursive: true })
+        fs.writeFileSync(cacheFile, JSON.stringify(payload))
+      } catch {
+        /* ignore read-only fs */
+      }
+    }
+  }
+  const c = data.standings?.contest ?? {}
+  const problems = (data.standings?.problems ?? []).map((p) => ({
+    index: p.index,
+    name: p.name,
+    ...(typeof p.rating === 'number' ? { rating: p.rating } : {}),
+    ...(Array.isArray(p.tags) && p.tags.length ? { tags: p.tags } : {}),
+  }))
+  return {
+    ok: true,
+    managerView: data.managerView,
+    contest: {
+      id: c.id,
+      name: c.name,
+      type: c.type,
+      phase: c.phase,
+      durationSec: c.durationSeconds,
+      freezeSec: c.freezeDurationSeconds ?? null,
+    },
+    problems,
+    teamCount: (data.standings?.rows ?? []).length,
+    submissionCount: (data.submissions ?? []).length,
+  }
+}
+
 export async function getContest({ isAdmin = false, cacheDir = null, settings = null } = {}) {
   const s = settings ?? (await getSettings())
   const raw = await getRawContest(s, cacheDir)
@@ -146,6 +187,8 @@ export async function getContest({ isAdmin = false, cacheDir = null, settings = 
     groups: s.groups ?? [],
     commonStandingName: s.commonStandingName || 'Overall',
     balloonColors: s.balloonColors ?? {},
+    contestTitleOverride: s.contestTitleOverride || '',
+    showMembers: s.showMembers !== false,
   }
   if (isAdmin) {
     if (raw.ok && raw.standings && typeof s.freezeMinOverride === 'number') {

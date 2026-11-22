@@ -18,6 +18,8 @@ export function useContestData(pollingEnabled: boolean, opts: ContestDataOptions
   const [groups, setGroups] = useState<StandingGroup[]>([])
   const [commonStandingName, setCommonStandingName] = useState<string>('Overall')
   const [balloonColors, setBalloonColors] = useState<Record<string, string>>({})
+  const [contestTitleOverride, setContestTitleOverride] = useState<string>('')
+  const [showMembers, setShowMembers] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(enabled)
   const enabledRef = useRef(pollingEnabled)
@@ -25,15 +27,30 @@ export function useContestData(pollingEnabled: boolean, opts: ContestDataOptions
   const onUnauthRef = useRef(onUnauthorized)
   onUnauthRef.current = onUnauthorized
 
-  const applyMeta = useCallback((json: { groups?: unknown; commonStandingName?: unknown; balloonColors?: unknown }) => {
-    if (Array.isArray(json?.groups)) setGroups(json.groups as StandingGroup[])
-    if (typeof json?.commonStandingName === 'string' && json.commonStandingName.trim()) {
-      setCommonStandingName(json.commonStandingName.trim())
-    }
-    if (json?.balloonColors && typeof json.balloonColors === 'object' && !Array.isArray(json.balloonColors)) {
-      setBalloonColors(json.balloonColors as Record<string, string>)
-    }
-  }, [])
+  const applyMeta = useCallback(
+    (json: {
+      groups?: unknown
+      commonStandingName?: unknown
+      balloonColors?: unknown
+      contestTitleOverride?: unknown
+      showMembers?: unknown
+    }) => {
+      if (Array.isArray(json?.groups)) setGroups(json.groups as StandingGroup[])
+      if (typeof json?.commonStandingName === 'string' && json.commonStandingName.trim()) {
+        setCommonStandingName(json.commonStandingName.trim())
+      }
+      if (json?.balloonColors && typeof json.balloonColors === 'object' && !Array.isArray(json.balloonColors)) {
+        setBalloonColors(json.balloonColors as Record<string, string>)
+      }
+      if (typeof json?.contestTitleOverride === 'string') {
+        setContestTitleOverride(json.contestTitleOverride)
+      }
+      if (typeof json?.showMembers === 'boolean') {
+        setShowMembers(json.showMembers)
+      }
+    },
+    [],
+  )
 
   const load = useCallback(
     async (fromPoll = false) => {
@@ -92,7 +109,7 @@ export function useContestData(pollingEnabled: boolean, opts: ContestDataOptions
   }, [enabled, pollingEnabled, live, load])
 
   const reload = useCallback(() => load(false), [load])
-  return { data, groups, commonStandingName, balloonColors, error, loading, reload }
+  return { data, groups, commonStandingName, balloonColors, contestTitleOverride, showMembers, error, loading, reload }
 }
 
 export function useAdminSession(active: boolean) {

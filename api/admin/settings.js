@@ -45,6 +45,8 @@ export default async function handler(req, res) {
     asManager: body?.asManager,
     freezeMinOverride: body?.freezeMinOverride,
     forcePublicFreeze: body?.forcePublicFreeze,
+    contestTitleOverride: body?.contestTitleOverride,
+    showMembers: body?.showMembers,
     commonStandingName: body?.commonStandingName,
     groups: body?.groups,
     balloonColors: body?.balloonColors,

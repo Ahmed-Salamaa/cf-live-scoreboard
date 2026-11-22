@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, type CSSProperties } from 'react'
+import { memo, useEffect, useMemo, useRef, type CSSProperties } from 'react'
 import type { RankMove } from '../engine/reveal'
 import type { Cell, Problem, Row } from '../engine/types'
 import { Balloons } from './Balloons'
@@ -67,9 +67,10 @@ interface RowProps {
   version: number
   move: RankMove | null
   colors: Record<string, string>
+  showMembers: boolean
 }
 
-const RowView = memo(function RowView({ row, index, problems, isCurrent, curProblem, version, move, colors }: RowProps) {
+const RowView = memo(function RowView({ row, index, problems, isCurrent, curProblem, version, move, colors, showMembers }: RowProps) {
   const delta = move && move.teamId === row.team.id && move.from !== move.to ? move.from - move.to : 0
   return (
     <div className={`row grid${isCurrent ? ' current' : ''}`} style={{ transform: `translateY(${index * ROW_H}px)` }}>
@@ -82,7 +83,7 @@ const RowView = memo(function RowView({ row, index, problems, isCurrent, curProb
             {Math.abs(delta)}
           </span>
         )}
-        <span className="members">{row.team.members.join(', ')}</span>
+        {showMembers && <span className="members">{row.team.members.join(', ')}</span>}
       </div>
       <div className="solved">{row.solved}</div>
       <div className="penalty">{row.penalty}</div>
@@ -97,7 +98,17 @@ const RowView = memo(function RowView({ row, index, problems, isCurrent, curProb
 
 function areEqualRow(a: RowProps, b: RowProps) {
   // Re-render only when this row's data, position or highlight state could differ.
-  return a.row === b.row && a.index === b.index && a.isCurrent === b.isCurrent && a.curProblem === b.curProblem && (a.isCurrent ? a.version === b.version : true) && a.move?.teamId === b.move?.teamId && a.problems === b.problems && a.colors === b.colors
+  return (
+    a.row === b.row &&
+    a.index === b.index &&
+    a.isCurrent === b.isCurrent &&
+    a.curProblem === b.curProblem &&
+    (a.isCurrent ? a.version === b.version : true) &&
+    a.move?.teamId === b.move?.teamId &&
+    a.problems === b.problems &&
+    a.colors === b.colors &&
+    a.showMembers === b.showMembers
+  )
 }
 
 interface Props {
@@ -112,12 +123,24 @@ interface Props {
   follow: boolean
   /** Balloon colour per problem index. */
   colors: Record<string, string>
+  showMembers?: boolean
 }
 
-export function Scoreboard({ rows, problems, curTeamId, curProblem, version, move, moveMs, follow, colors }: Props) {
+export function Scoreboard({ rows, problems, curTeamId, curProblem, version, move, moveMs, follow, colors, showMembers = true }: Props) {
   const np = problems.length
   const rowsRef = useRef<HTMLDivElement>(null)
   const curIndex = curTeamId ? rows.findIndex((r) => r.team.id === curTeamId) : -1
+
+  const solvedCounts = useMemo(() => {
+    const map: Record<string, number> = {}
+    for (const p of problems) map[p.index] = 0
+    for (const r of rows) {
+      for (const p of problems) {
+        if (r.cells[p.index]?.solved) map[p.index]++
+      }
+    }
+    return map
+  }, [rows, problems])
 
   // Auto-focus: centre the current team in the visible area (below the sticky control bar).
   // Runs when the team changes and again when its position changes, so the view follows it as it climbs.
@@ -137,7 +160,7 @@ export function Scoreboard({ rows, problems, curTeamId, curProblem, version, mov
           <div className="solved">Solved</div>
           <div className="penalty">Penalty</div>
           {problems.map((p) => (
-            <div key={p.index} className="ph" title={p.name}>
+            <div key={p.index} className="ph" title={`${p.index}. ${p.name} (${solvedCounts[p.index] ?? 0} solved)`}>
               {p.index}
               <i className="sw" style={{ background: colors[p.index] }} />
             </div>
@@ -158,6 +181,7 @@ export function Scoreboard({ rows, problems, curTeamId, curProblem, version, mov
                 version={version}
                 move={move}
                 colors={colors}
+                showMembers={showMembers}
               />
             ))
           )}

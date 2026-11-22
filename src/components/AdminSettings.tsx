@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import type { StandingGroup, Team } from '../engine/types'
+import type { Problem, StandingGroup, Team } from '../engine/types'
 import { AdminGroupsEditor, makeGroupDraft, type GroupDraft } from './AdminGroupsEditor'
+import { AdminProblemsEditor, type SyncSummary } from './AdminProblemsEditor'
 
 interface SafeSettings {
   contestId: string
@@ -9,23 +10,37 @@ interface SafeSettings {
   asManager: boolean
   freezeMinOverride: number | null
   forcePublicFreeze: boolean
+  contestTitleOverride: string
+  showMembers: boolean
   commonStandingName: string
   groups: StandingGroup[]
+  balloonColors: Record<string, string>
   storage: 'redis' | 'file' | 'memory'
 }
 
-export type SettingsTab = 'general' | 'groups'
+export type SettingsTab = 'general' | 'problems' | 'groups'
 
 interface Props {
   open: boolean
   initialTab?: SettingsTab
   teams: Team[]
+  problems: Problem[]
+  solvedCounts: Record<string, number>
   onClose(): void
   onSaved(savedGeneral: boolean): void | Promise<void>
   onUnauthorized?: () => void
 }
 
-export function AdminSettings({ open, initialTab = 'general', teams, onClose, onSaved, onUnauthorized }: Props) {
+export function AdminSettings({
+  open,
+  initialTab = 'general',
+  teams,
+  problems,
+  solvedCounts,
+  onClose,
+  onSaved,
+  onUnauthorized,
+}: Props) {
   const [tab, setTab] = useState<SettingsTab>(initialTab)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -41,13 +56,21 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
   const [asManager, setAsManager] = useState(true)
   const [freezeMinOverride, setFreezeMinOverride] = useState('')
   const [forcePublicFreeze, setForcePublicFreeze] = useState(false)
+  const [contestTitleOverride, setContestTitleOverride] = useState('')
+  const [showMembers, setShowMembers] = useState(true)
   const [newAdminPassword, setNewAdminPassword] = useState('')
   const [commonStandingName, setCommonStandingName] = useState('Overall')
   const [groupDrafts, setGroupDrafts] = useState<GroupDraft[]>([])
+  const [colorOverrides, setColorOverrides] = useState<Record<string, string>>({})
   const [storage, setStorage] = useState<'redis' | 'file' | 'memory'>('file')
   const [dirtyGeneral, setDirtyGeneral] = useState(false)
+  const [dirtyColors, setDirtyColors] = useState(false)
   const [dirtyGroups, setDirtyGroups] = useState(false)
   const [saveSeq, setSaveSeq] = useState(0)
+
+  const [syncing, setSyncing] = useState(false)
+  const [syncResult, setSyncResult] = useState<SyncSummary | null>(null)
+  const [syncError, setSyncError] = useState<string | null>(null)
 
   useEffect(() => {
     if (open) setTab(initialTab)
@@ -68,11 +91,14 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
     setLoading(true)
     setError(null)
     setSavedMsg(null)
+    setSyncResult(null)
+    setSyncError(null)
     setApiKey('')
     setApiSecret('')
     setClearCredentials(false)
     setNewAdminPassword('')
     setDirtyGeneral(false)
+    setDirtyColors(false)
     setDirtyGroups(false)
     fetch('/api/admin/settings', { credentials: 'same-origin' })
       .then(async (res) => {
@@ -92,8 +118,11 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
         setAsManager(s.asManager)
         setFreezeMinOverride(s.freezeMinOverride != null ? String(s.freezeMinOverride) : '')
         setForcePublicFreeze(s.forcePublicFreeze)
+        setContestTitleOverride(s.contestTitleOverride || '')
+        setShowMembers(s.showMembers !== false)
         setCommonStandingName(s.commonStandingName || 'Overall')
         setGroupDrafts((s.groups ?? []).map((g) => makeGroupDraft(g)))
+        setColorOverrides(s.balloonColors ?? {})
         setStorage(s.storage)
       })
       .catch((e) => {
@@ -119,24 +148,64 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
     setAsManager(s.asManager)
     setFreezeMinOverride(s.freezeMinOverride != null ? String(s.freezeMinOverride) : '')
     setForcePublicFreeze(s.forcePublicFreeze)
+    setContestTitleOverride(s.contestTitleOverride || '')
+    setShowMembers(s.showMembers !== false)
     setCommonStandingName(s.commonStandingName || 'Overall')
-    // Preserve draft keys so an open team picker stays open across saves
     setGroupDrafts((prev) =>
       (s.groups ?? []).map((g, i) => {
         const match = prev.find((p) => p.id && p.id === g.id) ?? prev[i]
         return match ? { ...g, key: match.key } : makeGroupDraft(g)
       }),
     )
+    setColorOverrides(s.balloonColors ?? {})
     setSaveSeq((n) => n + 1)
     setNewAdminPassword('')
     setStorage(s.storage)
     setDirtyGeneral(false)
+    setDirtyColors(false)
     setDirtyGroups(false)
+  }
+
+  const runSync = async () => {
+    const cid = contestId.trim()
+    if (!/^\d{1,10}$/.test(cid)) {
+      setSyncError('Contest ID must be a positive integer (e.g. 732371).')
+      return
+    }
+    setSyncing(true)
+    setSyncError(null)
+    try {
+      const res = await fetch('/api/admin/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          contestId: cid,
+          apiKey: apiKey.trim() || undefined,
+          apiSecret: apiSecret.trim() || undefined,
+          clearCredentials,
+          asManager,
+        }),
+      })
+      if (res.status === 401) {
+        onUnauthorized?.()
+        return
+      }
+      const json = await res.json()
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Codeforces sync failed')
+      setSyncResult(json as SyncSummary)
+    } catch (e) {
+      setSyncError(String((e as Error)?.message || e))
+      setSyncResult(null)
+    } finally {
+      setSyncing(false)
+    }
   }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
     const sendGeneral = tab === 'general' || dirtyGeneral
+    const sendColors = tab === 'problems' || dirtyColors
     const sendGroups = tab === 'groups' || dirtyGroups
 
     if (sendGeneral && !/^\d{1,10}$/.test(contestId.trim())) {
@@ -168,7 +237,12 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
         payload.asManager = asManager
         payload.freezeMinOverride = freezeMinOverride.trim() === '' ? null : Number(freezeMinOverride)
         payload.forcePublicFreeze = forcePublicFreeze
+        payload.contestTitleOverride = contestTitleOverride
+        payload.showMembers = showMembers
         payload.newAdminPassword = newAdminPassword || undefined
+      }
+      if (sendColors) {
+        payload.balloonColors = colorOverrides
       }
       if (sendGroups) {
         payload.commonStandingName = commonStandingName
@@ -188,13 +262,7 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
       const json = await res.json()
       if (!res.ok || !json.ok) throw new Error(json.error || 'Failed to save settings')
       applyServerSettings(json.settings as SafeSettings)
-      setSavedMsg(
-        sendGeneral && sendGroups
-          ? 'Settings & standing groups saved.'
-          : sendGroups
-            ? 'Standing groups saved and scoreboard updated.'
-            : 'Settings saved and scoreboard refreshed.',
-      )
+      setSavedMsg('Saved and updated scoreboard.')
       await onSaved(sendGeneral)
     } catch (err) {
       setError(String((err as Error)?.message || err))
@@ -203,6 +271,9 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
     }
   }
 
+  const syncedProblems = syncResult?.problems?.length ? syncResult.problems : problems
+  const hasMultipleDirty = [dirtyGeneral, dirtyColors, dirtyGroups].filter(Boolean).length > 1
+
   return (
     <div
       className="modal-backdrop"
@@ -210,7 +281,7 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
         if (e.target === e.currentTarget && !saving) onClose()
       }}
     >
-      <div className={`modal-card${tab === 'groups' ? ' wide' : ''}`} onMouseDown={(e) => e.stopPropagation()}>
+      <div className={`modal-card${tab !== 'general' ? ' wide' : ''}`} onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <div>
             <h2>Admin Settings</h2>
@@ -242,6 +313,19 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
           <button
             type="button"
             role="tab"
+            aria-selected={tab === 'problems'}
+            className={tab === 'problems' ? 'active' : ''}
+            onClick={() => {
+              setError(null)
+              setSavedMsg(null)
+              setTab('problems')
+            }}
+          >
+            🧩 Problems &amp; Colours ({syncedProblems.length}){dirtyColors ? ' •' : ''}
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={tab === 'groups'}
             className={tab === 'groups' ? 'active' : ''}
             onClick={() => {
@@ -263,20 +347,40 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
 
             {tab === 'general' ? (
               <>
-                <label>
-                  Contest ID
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    required
-                    placeholder="e.g. 732371"
-                    value={contestId}
-                    onChange={(e) => {
-                      setDirtyGeneral(true)
-                      setContestId(e.target.value)
-                    }}
-                  />
-                </label>
+                <div className="contest-sync-row">
+                  <label>
+                    Contest ID
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      required
+                      placeholder="e.g. 732371"
+                      value={contestId}
+                      onChange={(e) => {
+                        setDirtyGeneral(true)
+                        setContestId(e.target.value)
+                      }}
+                    />
+                  </label>
+                  <button type="button" onClick={runSync} disabled={syncing || saving} title="Test Codeforces access and sync problems">
+                    {syncing ? 'Syncing…' : '⚡ Test & Sync'}
+                  </button>
+                </div>
+
+                {syncError && <div className="notice warn">⚠ {syncError}</div>}
+                {syncResult && (
+                  <div className="sync-box">
+                    <div>
+                      <b>{syncResult.contest.name}</b>{' '}
+                      <span className={`badge ${syncResult.managerView ? 'ok' : 'warn'}`}>
+                        {syncResult.managerView ? '✓ Manager access' : 'ℹ Public access only'}
+                      </span>
+                    </div>
+                    <div className="muted">
+                      Phase: {syncResult.contest.phase} · {syncResult.problems.length} problems synced · {syncResult.teamCount} teams
+                    </div>
+                  </div>
+                )}
 
                 <label>
                   Codeforces API Key {hasKey ? <span className="muted">(configured)</span> : <span className="muted">(not set)</span>}
@@ -337,6 +441,19 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
                 </label>
 
                 <label>
+                  Custom Scoreboard Title <span className="muted">(optional — blank uses Codeforces contest name)</span>
+                  <input
+                    type="text"
+                    placeholder="Contest default"
+                    value={contestTitleOverride}
+                    onChange={(e) => {
+                      setDirtyGeneral(true)
+                      setContestTitleOverride(e.target.value)
+                    }}
+                  />
+                </label>
+
+                <label>
                   Freeze duration override (minutes) <span className="muted">(optional — blank uses contest default)</span>
                   <input
                     type="number"
@@ -363,6 +480,18 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
                   Keep public scoreboard (<code>/</code>) frozen even after contest finishes
                 </label>
 
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={showMembers}
+                    onChange={(e) => {
+                      setDirtyGeneral(true)
+                      setShowMembers(e.target.checked)
+                    }}
+                  />
+                  Show contestant handles under team names
+                </label>
+
                 <label>
                   Change Admin Password <span className="muted">(optional — stored as salted scrypt hash)</span>
                   <input
@@ -377,6 +506,21 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
                   />
                 </label>
               </>
+            ) : tab === 'problems' ? (
+              <AdminProblemsEditor
+                problems={syncedProblems}
+                solvedCounts={solvedCounts}
+                colorOverrides={colorOverrides}
+                onChangeOverrides={(next) => {
+                  setDirtyColors(true)
+                  setColorOverrides(next)
+                }}
+                syncing={syncing}
+                syncResult={syncResult}
+                syncError={syncError}
+                onSync={runSync}
+                storage={storage}
+              />
             ) : (
               <AdminGroupsEditor
                 commonStandingName={commonStandingName}
@@ -400,11 +544,13 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
               <button type="submit" className="primary" disabled={saving}>
                 {saving
                   ? 'Saving…'
-                  : dirtyGeneral && dirtyGroups
+                  : hasMultipleDirty
                     ? 'Save All & Reload'
                     : tab === 'groups'
                       ? 'Save Groups & Reload'
-                      : 'Save & Reload'}
+                      : tab === 'problems'
+                        ? 'Save Colours & Reload'
+                        : 'Save & Reload'}
               </button>
             </div>
           </form>

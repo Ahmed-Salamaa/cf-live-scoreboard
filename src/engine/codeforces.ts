@@ -57,7 +57,12 @@ export function normalize(raw: RawContestPayload): ContestData {
       freezeSec: c.freezeDurationSeconds ?? null,
       relativeSec: c.relativeTimeSeconds ?? null,
     },
-    problems: raw.standings.problems.map((p: any) => ({ index: p.index, name: p.name })),
+    problems: raw.standings.problems.map((p: any) => ({
+      index: p.index,
+      name: p.name,
+      ...(typeof p.rating === 'number' ? { rating: p.rating } : {}),
+      ...(Array.isArray(p.tags) && p.tags.length ? { tags: p.tags } : {}),
+    })),
     teams,
     submissions,
     official,

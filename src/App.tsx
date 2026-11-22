@@ -65,7 +65,17 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
   const [paused, setPaused] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general')
-  const { data, groups, commonStandingName, balloonColors: serverBalloonColors, error, loading, reload } = useContestData(!paused, { isAdmin, onUnauthorized })
+  const {
+    data,
+    groups,
+    commonStandingName,
+    balloonColors: serverBalloonColors,
+    contestTitleOverride,
+    showMembers,
+    error,
+    loading,
+    reload,
+  } = useContestData(!paused, { isAdmin, onUnauthorized })
   const nowSec = useNowSec(data)
   const [draftBalloonColors, setDraftBalloonColors] = useState<Record<string, string> | null>(null)
 
@@ -210,6 +220,19 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
     [isAdmin, activeData],
   )
 
+  const solvedCounts = useMemo(() => {
+    const out: Record<string, number> = {}
+    if (!data) return out
+    const statsRows = effectiveViewAll ? (allStandings[allStandings.length - 1]?.rows ?? []) : rows
+    for (const p of data.problems) out[p.index] = 0
+    for (const r of statsRows) {
+      for (const p of data.problems) {
+        if (r.cells[p.index]?.solved) out[p.index]++
+      }
+    }
+    return out
+  }, [data, effectiveViewAll, allStandings, rows])
+
   const { running: revealRunning, setRunning: setRevealRunning, stepOnce } = reveal
   // keyboard shortcuts (admin unfreeze mode only)
   useEffect(() => {
@@ -281,6 +304,8 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
             open={settingsOpen}
             initialTab={settingsTab}
             teams={[]}
+            problems={[]}
+            solvedCounts={{}}
             onClose={() => setSettingsOpen(false)}
             onSaved={handleSettingsSaved}
             onUnauthorized={onUnauthorized}
@@ -321,12 +346,13 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
       : null
 
   const standingSuffix = activeGroup ? ` · ${activeGroup.name}` : groups.length > 0 ? ` · ${commonStandingName}` : ''
+  const displayTitle = contestTitleOverride || data.contest.name
 
   return (
     <div className="app">
       <header>
         <div className="title">
-          <h1>{data.contest.name}</h1>
+          <h1 title={contestTitleOverride ? data.contest.name : undefined}>{displayTitle}</h1>
           {isAdmin && <span className="badge admin">ADMIN</span>}
           <span className={`badge phase-${phase}`}>{phase.replace(/_/g, ' ')}</span>
           <span className="badge">{data.contest.type}</span>
@@ -409,6 +435,9 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
                 onSaved={reload}
                 onUnauthorized={onUnauthorized}
               />
+              <button onClick={() => openModal('problems')} disabled={!!st} title="Sync contest & problems from Codeforces and customize colours">
+                🧩 Problems
+              </button>
               <button onClick={() => openModal('groups')} disabled={!!st} title="Create and manage group standings">
                 👥 Groups{groups.length > 0 ? ` (${groups.length})` : ''}
               </button>
@@ -524,6 +553,7 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
                 moveMs={moveMs}
                 follow={false}
                 colors={balloonColors}
+                showMembers={showMembers}
               />
             </section>
           ))}
@@ -540,8 +570,9 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
             moveMs={moveMs}
             follow={follow && !!st}
             colors={balloonColors}
+            showMembers={showMembers}
           />
-          <Feed items={feed} title={(st ? 'Reveal log' : frozen ? 'Submissions (before freeze)' : 'Latest submissions') + standingSuffix} />
+          <Feed items={feed} title={(st ? 'Reveal log' : frozen ? 'Submissions (before freeze)' : 'Latest submissions') + standingSuffix} colors={balloonColors} />
         </main>
       )}
 
@@ -558,6 +589,8 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
           open={settingsOpen}
           initialTab={settingsTab}
           teams={data.teams}
+          problems={data.problems}
+          solvedCounts={solvedCounts}
           onClose={() => setSettingsOpen(false)}
           onSaved={handleSettingsSaved}
           onUnauthorized={onUnauthorized}

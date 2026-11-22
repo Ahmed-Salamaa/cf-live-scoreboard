@@ -20,7 +20,7 @@ import {
   signSession,
   verifyPassword,
 } from './auth.mjs'
-import { getContest, invalidateContestCache } from './cf.mjs'
+import { getContest, invalidateContestCache, syncContest } from './cf.mjs'
 import { getSettings, toSafeAdminSettings, updateSettings } from './settings.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -77,6 +77,8 @@ const server = http.createServer(async (req, res) => {
       commonStandingName: settings.commonStandingName || 'Overall',
       groups: settings.groups ?? [],
       balloonColors: settings.balloonColors ?? {},
+      contestTitleOverride: settings.contestTitleOverride || '',
+      showMembers: settings.showMembers !== false,
     })
   }
 
@@ -145,6 +147,8 @@ const server = http.createServer(async (req, res) => {
       asManager: body?.asManager,
       freezeMinOverride: body?.freezeMinOverride,
       forcePublicFreeze: body?.forcePublicFreeze,
+      contestTitleOverride: body?.contestTitleOverride,
+      showMembers: body?.showMembers,
       commonStandingName: body?.commonStandingName,
       groups: body?.groups,
       balloonColors: body?.balloonColors,
@@ -164,6 +168,34 @@ const server = http.createServer(async (req, res) => {
       })
     } catch (e) {
       return sendJson(res, { ok: false, error: e?.message || 'Failed to update settings' }, e?.statusCode || 500)
+    }
+  }
+
+  if (url.pathname === '/api/admin/sync') {
+    if (req.method !== 'POST') return sendJson(res, { ok: false, error: 'Method not allowed' }, 405)
+    const settings = await getSettings({ fresh: true })
+    const session = getAdminSession(req, settings)
+    if (!session) return sendJson(res, { ok: false, unauthorized: true, error: 'Admin login required' }, 401)
+    const refreshCookie = maybeRefreshCookieHeader(session, req, settings)
+    let body = {}
+    try {
+      body = await readJsonBody(req)
+    } catch (e) {
+      return sendJson(res, { ok: false, error: e?.message || 'Invalid request body' }, e?.statusCode || 400)
+    }
+    const contestId = body?.contestId !== undefined ? String(body.contestId).trim() : settings.contestId
+    if (!/^\d{1,10}$/.test(contestId)) return sendJson(res, { ok: false, error: 'Contest ID must be a positive integer.' }, 400)
+    const clear = body?.clearCredentials === true
+    const apiKey = clear ? '' : typeof body?.apiKey === 'string' && body.apiKey.trim() ? body.apiKey.trim() : settings.apiKey
+    const apiSecret = clear ? '' : typeof body?.apiSecret === 'string' && body.apiSecret.trim() ? body.apiSecret.trim() : settings.apiSecret
+    const asManager = typeof body?.asManager === 'boolean' ? body.asManager : settings.asManager
+    const matchesSaved =
+      contestId === settings.contestId && apiKey === settings.apiKey && apiSecret === settings.apiSecret && asManager === settings.asManager
+    try {
+      const result = await syncContest({ contestId, apiKey, apiSecret, asManager, cacheDir: CACHE_DIR, persist: matchesSaved })
+      return sendJson(res, result, 200, refreshCookie ? { 'Set-Cookie': refreshCookie } : {})
+    } catch (e) {
+      return sendJson(res, { ok: false, error: e?.message || 'Codeforces sync failed' }, 502, refreshCookie ? { 'Set-Cookie': refreshCookie } : {})
     }
   }
 

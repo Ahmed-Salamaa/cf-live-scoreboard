@@ -16,6 +16,8 @@ export default async function handler(req, res) {
       commonStandingName: settings.commonStandingName || 'Overall',
       groups: settings.groups ?? [],
       balloonColors: settings.balloonColors ?? {},
+      contestTitleOverride: settings.contestTitleOverride || '',
+      showMembers: settings.showMembers !== false,
     }),
   )
 }

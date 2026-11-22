@@ -160,6 +160,8 @@ function envDefaults() {
     asManager: (process.env.CF_AS_MANAGER ?? 'true') !== 'false',
     freezeMinOverride: null,
     forcePublicFreeze: false,
+    contestTitleOverride: (process.env.CF_CONTEST_TITLE || '').trim().slice(0, 120),
+    showMembers: (process.env.CF_SHOW_MEMBERS ?? 'true') !== 'false',
     commonStandingName: (process.env.CF_COMMON_STANDING_NAME || '').trim() || DEFAULT_COMMON_NAME,
     groups: envGroups(),
     balloonColors: envBalloonColors(),
@@ -238,6 +240,8 @@ export async function getSettings({ fresh = false } = {}) {
     asManager: typeof ov.asManager === 'boolean' ? ov.asManager : base.asManager,
     freezeMinOverride: typeof ov.freezeMinOverride === 'number' && Number.isFinite(ov.freezeMinOverride) ? ov.freezeMinOverride : base.freezeMinOverride,
     forcePublicFreeze: typeof ov.forcePublicFreeze === 'boolean' ? ov.forcePublicFreeze : base.forcePublicFreeze,
+    contestTitleOverride: typeof ov.contestTitleOverride === 'string' ? ov.contestTitleOverride.trim().slice(0, 120) : base.contestTitleOverride,
+    showMembers: typeof ov.showMembers === 'boolean' ? ov.showMembers : base.showMembers,
     commonStandingName:
       typeof ov.commonStandingName === 'string' && ov.commonStandingName.trim() ? ov.commonStandingName.trim().slice(0, 80) : base.commonStandingName,
     groups: Array.isArray(ov.groups) ? sanitizeGroups(ov.groups) : base.groups,
@@ -257,6 +261,8 @@ export function toSafeAdminSettings(s) {
     asManager: s.asManager,
     freezeMinOverride: s.freezeMinOverride,
     forcePublicFreeze: s.forcePublicFreeze,
+    contestTitleOverride: s.contestTitleOverride || '',
+    showMembers: s.showMembers !== false,
     commonStandingName: s.commonStandingName || DEFAULT_COMMON_NAME,
     groups: sanitizeGroups(s.groups ?? []),
     balloonColors: sanitizeBalloonColors(s.balloonColors ?? {}),
@@ -310,6 +316,14 @@ export async function updateSettings(patch) {
 
   if (typeof patch.forcePublicFreeze === 'boolean') {
     next.forcePublicFreeze = patch.forcePublicFreeze
+  }
+
+  if (patch.contestTitleOverride !== undefined) {
+    next.contestTitleOverride = String(patch.contestTitleOverride ?? '').trim().slice(0, 120)
+  }
+
+  if (typeof patch.showMembers === 'boolean') {
+    next.showMembers = patch.showMembers
   }
 
   if (patch.commonStandingName !== undefined) {
