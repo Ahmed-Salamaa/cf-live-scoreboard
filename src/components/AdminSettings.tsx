@@ -8,6 +8,7 @@ interface SafeSettings {
   hasKey: boolean
   hasSecret: boolean
   canEditSecrets: boolean
+  githubTokenMissingRepo?: boolean
   asManager: boolean
   freezeMinOverride: number | null
   forcePublicFreeze: boolean
@@ -64,6 +65,7 @@ export function AdminSettings({
   const [groupDrafts, setGroupDrafts] = useState<GroupDraft[]>([])
   const [colorOverrides, setColorOverrides] = useState<Record<string, string>>({})
   const [canEditSecrets, setCanEditSecrets] = useState(true)
+  const [githubTokenMissingRepo, setGithubTokenMissingRepo] = useState(false)
   const [storage, setStorage] = useState<'redis' | 'github' | 'file' | 'memory'>('file')
   const [copiedConfig, setCopiedConfig] = useState(false)
   const [dirtyGeneral, setDirtyGeneral] = useState(false)
@@ -127,6 +129,7 @@ export function AdminSettings({
         setGroupDrafts((s.groups ?? []).map((g) => makeGroupDraft(g)))
         setColorOverrides(s.balloonColors ?? {})
         setCanEditSecrets(s.canEditSecrets !== false)
+        setGithubTokenMissingRepo(Boolean(s.githubTokenMissingRepo))
         setStorage(s.storage)
       })
       .catch((e) => {
@@ -165,6 +168,7 @@ export function AdminSettings({
     setSaveSeq((n) => n + 1)
     setNewAdminPassword('')
     setCanEditSecrets(s.canEditSecrets !== false)
+    setGithubTokenMissingRepo(Boolean(s.githubTokenMissingRepo))
     setStorage(s.storage)
     setDirtyGeneral(false)
     setDirtyColors(false)
@@ -339,7 +343,9 @@ export function AdminSettings({
                   ? 'Config file: scoreboard.config.json (auto-commits directly to GitHub repo)'
                   : storage === 'file'
                     ? 'Config file: scoreboard.config.json (saves directly to repo file; secrets in data/settings.json)'
-                    : 'Vercel read-only disk: add GITHUB_TOKEN env var to auto-commit scoreboard.config.json, or export the file below'}
+                    : githubTokenMissingRepo
+                      ? 'GITHUB_TOKEN is set, but GITHUB_REPO (owner/repo) is missing in Vercel Env Vars'
+                      : 'Vercel read-only disk: add GITHUB_TOKEN env var to auto-commit scoreboard.config.json, or export the file below'}
             </span>
           </div>
           <button type="button" onClick={onClose} disabled={saving} title="Close">✕</button>

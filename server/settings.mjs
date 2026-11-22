@@ -29,7 +29,8 @@ function settingsFilePath() {
 function configFilePath() {
   if (process.env.CONFIG_FILE) return process.env.CONFIG_FILE
   if (process.env.SETTINGS_FILE) return `${process.env.SETTINGS_FILE}.config.json`
-  return DEFAULT_CONFIG_FILE
+  if (fs.existsSync(DEFAULT_CONFIG_FILE)) return DEFAULT_CONFIG_FILE
+  return path.join(process.cwd(), 'scoreboard.config.json')
 }
 
 function redisConfig() {
@@ -242,6 +243,7 @@ async function fetchGithubConfigFile({ fresh = false } = {}) {
   const url = `https://api.github.com/repos/${gh.repo}/contents/${encodedPath}?ref=${encodeURIComponent(gh.branch)}`
   try {
     const res = await fetch(url, {
+      cache: 'no-store',
       headers: {
         Authorization: `Bearer ${gh.token}`,
         Accept: 'application/vnd.github+json',
@@ -353,8 +355,11 @@ async function writeOverrides(next, { touchedPublic, touchedSecret }) {
 
   if (mode === 'github') {
     if (touchedSecret) {
+      if (touchedPublic) {
+        await writeGithubConfigFile(pickPublicKeys(next))
+      }
       const err = new Error(
-        'API key/secret and admin password cannot be committed to the repo file. Set CF_API_KEY, CF_API_SECRET, and ADMIN_PASSWORD_HASH in Vercel Environment Variables.',
+        'API key/secret and admin password cannot be committed to GitHub. Set CF_API_KEY, CF_API_SECRET, and ADMIN_PASSWORD_HASH in Vercel Environment Variables.',
       )
       err.statusCode = 400
       throw err
@@ -433,7 +438,8 @@ export function toSafeAdminSettings(s) {
     ...toPublicConfigSnapshot(s),
     hasKey: Boolean(s.apiKey),
     hasSecret: Boolean(s.apiSecret),
-    canEditSecrets: s.storage === 'file' || s.storage === 'redis',
+    canEditSecrets: s.storage !== 'github',
+    githubTokenMissingRepo: Boolean((process.env.GITHUB_TOKEN || '').trim() && !githubConfig()),
     storage: s.storage,
   }
 }
