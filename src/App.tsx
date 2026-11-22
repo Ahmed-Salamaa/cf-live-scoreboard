@@ -32,6 +32,13 @@ const lsSet = (k: string, v: string) => {
     /* ignore */
   }
 }
+const lsRemove = (k: string) => {
+  try {
+    localStorage.removeItem(k)
+  } catch {
+    /* ignore */
+  }
+}
 
 function readStandingFromLocation() {
   return parseStandingRoute(window.location.pathname, window.location.search)
@@ -112,16 +119,29 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
 
   const contestId = data?.contest.id ?? 0
   const [blindOverride, setBlindOverride] = useState<number | null>(null)
+  const [blindDraft, setBlindDraft] = useState<string | null>(null)
   useEffect(() => {
+    setDraftBalloonColors(null)
+    setBlindDraft(null)
     if (!isAdmin) {
       setBlindOverride(null)
       return
     }
     const v = lsGet(`blind-${contestId}`)
-    setBlindOverride(v ? Number(v) : null)
+    setBlindOverride(v != null && v !== '' ? Number(v) : null)
   }, [contestId, isAdmin])
   const blindMin = (isAdmin ? blindOverride : null) ?? (data?.contest.freezeSec != null ? data.contest.freezeSec / 60 : 60)
   const freezeAt = data ? data.contest.durationSec - blindMin * 60 : Infinity
+
+  const handleSettingsSaved = async (savedGeneral: boolean) => {
+    setDraftBalloonColors(null)
+    if (savedGeneral) {
+      setBlindOverride(null)
+      setBlindDraft(null)
+      if (contestId) lsRemove(`blind-${contestId}`)
+    }
+    await reload()
+  }
 
   const [showFinal, setShowFinal] = useState(false)
   const effectiveShowFinal = isAdmin && showFinal
@@ -195,7 +215,8 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
   useEffect(() => {
     if (!isAdmin) return
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.tagName === 'INPUT') return
+      const tag = (e.target as HTMLElement)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || settingsOpen) return
       if (!st) return
       if (e.code === 'Space') {
         e.preventDefault()
@@ -206,7 +227,7 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [isAdmin, st, revealRunning, setRevealRunning, stepOnce])
+  }, [isAdmin, st, revealRunning, setRevealRunning, stepOnce, settingsOpen])
 
   const openModal = (tab: SettingsTab) => {
     setSettingsTab(tab)
@@ -250,6 +271,7 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
             <>
               <button onClick={() => openModal('groups')}>👥 Groups</button>{' '}
               <button onClick={() => openModal('general')}>⚙ Settings</button>{' '}
+              <button onClick={onLogout}>Log out</button>{' '}
             </>
           )}
           <a href="?demo">Try demo data</a>
@@ -260,7 +282,7 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
             initialTab={settingsTab}
             teams={[]}
             onClose={() => setSettingsOpen(false)}
-            onSaved={reload}
+            onSaved={handleSettingsSaved}
             onUnauthorized={onUnauthorized}
           />
         )}
@@ -341,18 +363,30 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
           )}
           {isAdmin && (
             <>
-              <label title="Length of the frozen (blind) period">
+              <label title="Length of the frozen (blind) period (clear to restore server default)">
                 Blind
                 <input
                   type="number"
                   min={0}
                   max={Math.floor(data.contest.durationSec / 60)}
-                  value={blindMin}
+                  value={blindDraft ?? String(blindMin)}
                   disabled={!!st}
                   onChange={(e) => {
-                    const v = Math.max(0, Number(e.target.value) || 0)
-                    setBlindOverride(v)
-                    lsSet(`blind-${contestId}`, String(v))
+                    const raw = e.target.value
+                    setBlindDraft(raw)
+                    if (raw.trim() === '') return
+                    const v = Math.max(0, Number(raw))
+                    if (Number.isFinite(v)) {
+                      setBlindOverride(v)
+                      lsSet(`blind-${contestId}`, String(v))
+                    }
+                  }}
+                  onBlur={() => {
+                    if (blindDraft !== null && blindDraft.trim() === '') {
+                      setBlindOverride(null)
+                      lsRemove(`blind-${contestId}`)
+                    }
+                    setBlindDraft(null)
                   }}
                 />
                 min
@@ -370,6 +404,7 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
                 problems={data.problems}
                 colors={balloonColors}
                 hasDraft={draftBalloonColors !== null}
+                disabled={!!st}
                 onDraftChange={setDraftBalloonColors}
                 onSaved={reload}
                 onUnauthorized={onUnauthorized}
@@ -524,7 +559,7 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
           initialTab={settingsTab}
           teams={data.teams}
           onClose={() => setSettingsOpen(false)}
-          onSaved={reload}
+          onSaved={handleSettingsSaved}
           onUnauthorized={onUnauthorized}
         />
       )}

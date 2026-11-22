@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { signedUrl, plainUrl } from './sign.mjs'
@@ -100,7 +101,8 @@ export function invalidateContestCache() {
 async function getRawContest(settings, cacheDir) {
   const { contestId, apiKey: key, apiSecret: secret, asManager } = settings
   const hasKey = Boolean(key && secret)
-  const cacheKey = `${contestId}:${key}:${asManager}`
+  const secretHash = secret ? crypto.createHash('sha256').update(secret).digest('hex').slice(0, 12) : ''
+  const cacheKey = `${contestId}:${key}:${secretHash}:${asManager}`
   const cacheFile = cacheDir ? path.join(cacheDir, `contest-${contestId}.json`) : null
 
   if (cached && cached.cacheKey === cacheKey && Date.now() - cached.at < CACHE_TTL_MS) return cached.payload

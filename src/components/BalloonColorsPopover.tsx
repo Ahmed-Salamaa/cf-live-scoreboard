@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Problem } from '../engine/types'
 import { defaultBalloonColor } from './Balloons'
 
@@ -6,17 +6,39 @@ interface Props {
   problems: Problem[]
   colors: Record<string, string>
   hasDraft: boolean
+  disabled?: boolean
   onDraftChange(next: Record<string, string> | null): void
-  onSaved(): void
+  onSaved(): void | Promise<void>
   onUnauthorized?: () => void
 }
 
-export function BalloonColorsPopover({ problems, colors, hasDraft, onDraftChange, onSaved, onUnauthorized }: Props) {
+export function BalloonColorsPopover({ problems, colors, hasDraft, disabled = false, onDraftChange, onSaved, onUnauthorized }: Props) {
+  const detailsRef = useRef<HTMLDetailsElement>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [savedMsg, setSavedMsg] = useState<string | null>(null)
   const [isMemoryStorage, setIsMemoryStorage] = useState(false)
   const [copiedEnv, setCopiedEnv] = useState(false)
+
+  useEffect(() => {
+    if (disabled && detailsRef.current) detailsRef.current.open = false
+  }, [disabled])
+
+  useEffect(() => {
+    const onPointerDown = (e: PointerEvent) => {
+      const el = detailsRef.current
+      if (el?.open && !el.contains(e.target as Node)) el.open = false
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && detailsRef.current?.open) detailsRef.current.open = false
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [])
 
   const compactOverrides = (map: Record<string, string>) => {
     const out: Record<string, string> = {}
@@ -30,6 +52,7 @@ export function BalloonColorsPopover({ problems, colors, hasDraft, onDraftChange
   }
 
   const persistColors = async (nextMap: Record<string, string>, msg: string) => {
+    if (disabled) return
     setSaving(true)
     setError(null)
     setSavedMsg(null)
@@ -47,9 +70,9 @@ export function BalloonColorsPopover({ problems, colors, hasDraft, onDraftChange
       const json = await res.json()
       if (!res.ok || !json.ok) throw new Error(json.error || 'Failed to save balloon colours')
       setIsMemoryStorage(json.settings?.storage === 'memory')
+      await onSaved()
       onDraftChange(null)
       setSavedMsg(msg)
-      onSaved()
     } catch (e) {
       setError(String((e as Error)?.message || e))
     } finally {
@@ -67,8 +90,16 @@ export function BalloonColorsPopover({ problems, colors, hasDraft, onDraftChange
     }
   }
 
+  if (disabled) {
+    return (
+      <button type="button" disabled title="Exit unfreeze to edit balloon colours">
+        🎈 Colours
+      </button>
+    )
+  }
+
   return (
-    <details className="balloonpick">
+    <details ref={detailsRef} className="balloonpick">
       <summary title="Choose a balloon colour for each problem (saved for all users)">
         🎈 Colours{hasDraft ? ' •' : ''}
       </summary>
@@ -79,7 +110,7 @@ export function BalloonColorsPopover({ problems, colors, hasDraft, onDraftChange
               <b>{p.index}</b>
               <input
                 type="color"
-                value={colors[p.index]}
+                value={colors[p.index] || '#e5484d'}
                 disabled={saving}
                 onChange={(e) => {
                   setSavedMsg(null)

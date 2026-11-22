@@ -6,7 +6,7 @@ export default async function handler(req, res) {
   res.setHeader('Content-Type', 'application/json')
   res.setHeader('Cache-Control', 'private, no-store')
 
-  const settings = await getSettings()
+  const settings = await getSettings({ fresh: true })
   const session = getAdminSession(req, settings)
   if (!session) {
     res.statusCode = 401

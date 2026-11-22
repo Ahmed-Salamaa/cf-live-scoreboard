@@ -22,11 +22,10 @@ export function isAdminConfigured(settings) {
 }
 
 function signingKey(settings) {
-  const apiSecret = settings?.apiSecret ?? (process.env.CF_API_SECRET || '')
   const jwtSecret = process.env.JWT_SECRET || ''
   return crypto
     .createHash('sha256')
-    .update(`cf-live-scoreboard-jwt:${jwtSecret}:${getAdminPasswordHash(settings)}:${getAdminPassword(settings)}:${apiSecret}`)
+    .update(`cf-live-scoreboard-jwt:${jwtSecret}:${getAdminPasswordHash(settings)}:${getAdminPassword(settings)}`)
     .digest()
 }
 
@@ -232,8 +231,10 @@ const WINDOW_MS = 15 * 60 * 1000
 const attemptsByIp = new Map() // ip -> { count, resetAt }
 
 export function clientIp(req) {
-  const fwd = req?.headers?.['x-forwarded-for']
-  if (typeof fwd === 'string' && fwd.trim()) return fwd.split(',')[0].trim()
+  if (process.env.VERCEL) {
+    const vercelIp = req?.headers?.['x-real-ip'] || req?.headers?.['x-vercel-forwarded-for'] || req?.headers?.['x-forwarded-for']
+    if (typeof vercelIp === 'string' && vercelIp.trim()) return vercelIp.split(',')[0].trim()
+  }
   return req?.socket?.remoteAddress || 'unknown'
 }
 

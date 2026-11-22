@@ -4,6 +4,7 @@ import {
   JWT_SLIDING_TTL_SEC,
   checkLoginRateLimit,
   clearLoginFailures,
+  clientIp,
   hashPassword,
   recordLoginFailure,
   refreshSession,
@@ -87,6 +88,15 @@ describe('admin auth', () => {
     expect(clampedPayload.exp).toBe(payload.maxExp)
     expect(refreshSession(clampedPayload, payload.maxExp)).toBeNull()
     expect(verifySession(clamped.token, payload.maxExp + 1)).toBe(false)
+
+    // Changing CF_API_SECRET does not invalidate an active admin JWT
+    const rotated = signSession(now, { adminPasswordHash: process.env.ADMIN_PASSWORD_HASH, apiSecret: 'old-secret' })
+    expect(verifySession(rotated, now + 10, { adminPasswordHash: process.env.ADMIN_PASSWORD_HASH, apiSecret: 'new-secret' })).toBe(true)
+  })
+
+  it('ignores spoofed X-Forwarded-For headers when not behind Vercel proxy', () => {
+    const req = { headers: { 'x-forwarded-for': '1.2.3.4' }, socket: { remoteAddress: '127.0.0.1' } }
+    expect(clientIp(req)).toBe('127.0.0.1')
   })
 
   it('rate-limits repeated failed logins per IP and clears on success', () => {

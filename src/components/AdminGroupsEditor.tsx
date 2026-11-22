@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   filterTeamsForGroup,
   findUnassignedTeams,
@@ -22,12 +22,19 @@ interface Props {
   onChangeGroups(next: GroupDraft[]): void
   teams: Team[]
   storage: 'redis' | 'file' | 'memory'
+  saveSeq: number
 }
 
-function addTeamToMembers(members: string[], team: Team): string[] {
+function safeTeamIdentifier(team: Team, duplicateNames: ReadonlySet<string>): string {
+  const id = teamIdentifier(team)
+  if (team.name && duplicateNames.has(team.name.trim().toLowerCase())) return team.id
+  return id
+}
+
+function addTeamToMembers(members: string[], team: Team, duplicateNames: ReadonlySet<string>): string[] {
   const set = new Set(members.map((m) => m.trim().toLowerCase()))
   if (teamMatchesSet(team, set)) return members
-  return [...members, teamIdentifier(team)]
+  return [...members, safeTeamIdentifier(team, duplicateNames)]
 }
 
 function removeTeamFromMembers(members: string[], team: Team): string[] {
@@ -45,7 +52,7 @@ export function makeGroupDraft(g?: Partial<StandingGroup>): GroupDraft {
   }
 }
 
-export function AdminGroupsEditor({ commonStandingName, onCommonStandingName, groups, onChangeGroups, teams, storage }: Props) {
+export function AdminGroupsEditor({ commonStandingName, onCommonStandingName, groups, onChangeGroups, teams, storage, saveSeq }: Props) {
   const [textByKey, setTextByKey] = useState<Record<string, string>>(() => {
     const map: Record<string, string> = {}
     for (const g of groups) map[g.key] = g.members.join('\n')
@@ -55,18 +62,40 @@ export function AdminGroupsEditor({ commonStandingName, onCommonStandingName, gr
   const [search, setSearch] = useState('')
   const [copiedEnv, setCopiedEnv] = useState(false)
 
+  // Re-sync normalized textarea text after server save while keeping pickerKey open
+  useEffect(() => {
+    if (saveSeq === 0) return
+    const map: Record<string, string> = {}
+    for (const g of groups) map[g.key] = g.members.join('\n')
+    setTextByKey(map)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saveSeq])
+
+  const duplicateNames = useMemo(() => {
+    const seen = new Set<string>()
+    const dups = new Set<string>()
+    for (const t of teams) {
+      const n = t.name.trim().toLowerCase()
+      if (!n) continue
+      if (seen.has(n)) dups.add(n)
+      else seen.add(n)
+    }
+    return dups
+  }, [teams])
+
   const unassignedTeams = useMemo(() => findUnassignedTeams(teams, groups), [teams, groups])
 
-  // Precompute which groups each team belongs to (for helper badges in the picker)
-  const teamGroupNames = useMemo(() => {
-    const map = new Map<string, string[]>()
+  // Precompute which groups each team belongs to (keyed by group.key so duplicate names stay distinct)
+  const teamGroupEntries = useMemo(() => {
+    const map = new Map<string, Array<{ key: string; name: string }>>()
     for (const g of groups) {
       const set = memberSetOf(g)
       for (const t of teams) {
         if (teamMatchesSet(t, set)) {
+          const entry = { key: g.key, name: g.name || 'Unnamed' }
           const list = map.get(t.id)
-          if (list) list.push(g.name || 'Unnamed')
-          else map.set(t.id, [g.name || 'Unnamed'])
+          if (list) list.push(entry)
+          else map.set(t.id, [entry])
         }
       }
     }
@@ -185,6 +214,8 @@ export function AdminGroupsEditor({ commonStandingName, onCommonStandingName, gr
                   <input
                     type="text"
                     required
+                    pattern=".*\S.*"
+                    title="Group name cannot be blank"
                     aria-label={`Group ${idx + 1} name`}
                     placeholder={`Group ${idx + 1} name`}
                     value={g.name}
@@ -238,7 +269,7 @@ export function AdminGroupsEditor({ commonStandingName, onCommonStandingName, gr
                           type="button"
                           onClick={() => {
                             let nextMembers = g.members
-                            for (const t of unassignedTeams) nextMembers = addTeamToMembers(nextMembers, t)
+                            for (const t of unassignedTeams) nextMembers = addTeamToMembers(nextMembers, t, duplicateNames)
                             updateGroup(g.key, (cur) => ({ ...cur, members: nextMembers }), nextMembers.join('\n'))
                           }}
                           title="Add every team that is not yet in any group"
@@ -264,12 +295,15 @@ export function AdminGroupsEditor({ commonStandingName, onCommonStandingName, gr
                             placeholder="Filter teams or handles…"
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') e.preventDefault()
+                            }}
                           />
                           <button
                             type="button"
                             onClick={() => {
                               let nextMembers = g.members
-                              for (const t of filteredTeams) nextMembers = addTeamToMembers(nextMembers, t)
+                              for (const t of filteredTeams) nextMembers = addTeamToMembers(nextMembers, t, duplicateNames)
                               updateGroup(g.key, (cur) => ({ ...cur, members: nextMembers }), nextMembers.join('\n'))
                             }}
                           >
@@ -279,7 +313,7 @@ export function AdminGroupsEditor({ commonStandingName, onCommonStandingName, gr
                         <div className="picker-list">
                           {filteredTeams.map((t) => {
                             const checked = teamMatchesSet(t, gSet)
-                            const others = (teamGroupNames.get(t.id) ?? []).filter((n) => n !== (g.name || 'Unnamed'))
+                            const others = (teamGroupEntries.get(t.id) ?? []).filter((e) => e.key !== g.key).map((e) => e.name)
                             const memberStr = t.members.join(', ')
                             const showHandles = memberStr && memberStr !== t.name
                             return (
@@ -289,7 +323,7 @@ export function AdminGroupsEditor({ commonStandingName, onCommonStandingName, gr
                                   checked={checked}
                                   onChange={(e) => {
                                     const nextMembers = e.target.checked
-                                      ? addTeamToMembers(g.members, t)
+                                      ? addTeamToMembers(g.members, t, duplicateNames)
                                       : removeTeamFromMembers(g.members, t)
                                     updateGroup(g.key, (cur) => ({ ...cur, members: nextMembers }), nextMembers.join('\n'))
                                   }}

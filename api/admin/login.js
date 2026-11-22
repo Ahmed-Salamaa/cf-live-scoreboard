@@ -21,7 +21,7 @@ export default async function handler(req, res) {
     return
   }
 
-  const settings = await getSettings()
+  const settings = await getSettings({ fresh: true })
   if (!isAdminConfigured(settings)) {
     res.statusCode = 503
     res.end(JSON.stringify({ ok: false, error: 'ADMIN_PASSWORD_HASH is not configured on the server.' }))

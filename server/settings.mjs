@@ -3,10 +3,14 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const SETTINGS_FILE = path.join(root, 'data', 'settings.json')
+const DEFAULT_SETTINGS_FILE = path.join(root, 'data', 'settings.json')
 const REDIS_KEY = 'cf_live_scoreboard:settings'
 const REDIS_CACHE_MS = 5000
 const DEFAULT_COMMON_NAME = 'Overall'
+
+function settingsFilePath() {
+  return process.env.SETTINGS_FILE || DEFAULT_SETTINGS_FILE
+}
 
 function redisConfig() {
   const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || ''
@@ -167,10 +171,10 @@ function envDefaults() {
 let memOverrides = {}
 let redisLoadedAt = 0
 
-async function readOverrides() {
+async function readOverrides({ fresh = false } = {}) {
   const mode = storageMode()
   if (mode === 'redis') {
-    if (Date.now() - redisLoadedAt < REDIS_CACHE_MS) return memOverrides
+    if (!fresh && Date.now() - redisLoadedAt < REDIS_CACHE_MS) return memOverrides
     const { url, token } = redisConfig()
     try {
       const res = await fetch(`${url}/get/${encodeURIComponent(REDIS_KEY)}`, {
@@ -188,9 +192,10 @@ async function readOverrides() {
   }
 
   if (mode === 'file') {
+    const file = settingsFilePath()
     try {
-      if (fs.existsSync(SETTINGS_FILE)) {
-        return JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'))
+      if (fs.existsSync(file)) {
+        return JSON.parse(fs.readFileSync(file, 'utf8'))
       }
     } catch (e) {
       console.warn(`[warn] Settings file read failed: ${e.message}`)
@@ -217,14 +222,15 @@ async function writeOverrides(next) {
   }
 
   if (mode === 'file') {
-    fs.mkdirSync(path.dirname(SETTINGS_FILE), { recursive: true })
-    fs.writeFileSync(SETTINGS_FILE, JSON.stringify(memOverrides, null, 2), { mode: 0o600 })
+    const file = settingsFilePath()
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, JSON.stringify(memOverrides, null, 2), { mode: 0o600 })
   }
 }
 
-export async function getSettings() {
+export async function getSettings({ fresh = false } = {}) {
   const base = envDefaults()
-  const ov = await readOverrides()
+  const ov = await readOverrides({ fresh })
   return {
     contestId: typeof ov.contestId === 'string' && ov.contestId.trim() ? ov.contestId.trim() : base.contestId,
     apiKey: typeof ov.apiKey === 'string' ? ov.apiKey : base.apiKey,
@@ -259,7 +265,7 @@ export function toSafeAdminSettings(s) {
 }
 
 export async function updateSettings(patch) {
-  const current = await readOverrides()
+  const current = await readOverrides({ fresh: true })
   const next = { ...current }
 
   if (patch.contestId !== undefined) {

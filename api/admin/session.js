@@ -2,7 +2,7 @@ import { getAdminSession, isAdminConfigured, maybeRefreshCookieHeader } from '..
 import { getSettings } from '../../server/settings.mjs'
 
 export default async function handler(req, res) {
-  const settings = await getSettings()
+  const settings = await getSettings({ fresh: true })
   const session = getAdminSession(req, settings)
   if (session) {
     const refreshCookie = maybeRefreshCookieHeader(session, req, settings)

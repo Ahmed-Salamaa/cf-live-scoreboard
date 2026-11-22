@@ -11,7 +11,7 @@ export default async function handler(req, res) {
     wantsAdmin = false
   }
 
-  const settings = await getSettings()
+  const settings = await getSettings({ fresh: wantsAdmin })
   res.setHeader('Content-Type', 'application/json')
 
   if (wantsAdmin) {

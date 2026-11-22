@@ -63,7 +63,7 @@ export function useContestData(pollingEnabled: boolean, opts: ContestDataOptions
           setData(normalize(json))
           setError(json.error ? `Showing saved data (${json.error})` : null)
         } else if (json.demo) {
-          setData((d) => d ?? makeDemo())
+          setData((d) => (d?.source === 'demo' ? d : makeDemo()))
           setError(null)
         } else setError(json.error || 'Failed to load contest')
       } catch (e) {

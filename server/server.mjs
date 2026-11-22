@@ -81,7 +81,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url.pathname === '/api/admin/session') {
-    const settings = await getSettings()
+    const settings = await getSettings({ fresh: true })
     const session = getAdminSession(req, settings)
     const refreshCookie = session ? maybeRefreshCookieHeader(session, req, settings) : null
     return sendJson(
@@ -94,7 +94,7 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/api/admin/login') {
     if (req.method !== 'POST') return sendJson(res, { ok: false, error: 'Method not allowed' }, 405)
-    const settings = await getSettings()
+    const settings = await getSettings({ fresh: true })
     if (!isAdminConfigured(settings)) return sendJson(res, { ok: false, error: 'ADMIN_PASSWORD_HASH is not configured on the server.' }, 503)
     const ip = clientIp(req)
     const limit = checkLoginRateLimit(ip)
@@ -123,7 +123,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url.pathname === '/api/admin/settings') {
-    const settings = await getSettings()
+    const settings = await getSettings({ fresh: true })
     const session = getAdminSession(req, settings)
     if (!session) return sendJson(res, { ok: false, unauthorized: true, error: 'Admin login required' }, 401)
     if (req.method === 'GET') {
@@ -168,8 +168,8 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url.pathname === '/api/contest') {
-    const settings = await getSettings()
     const wantsAdmin = url.searchParams.get('admin') === '1'
+    const settings = await getSettings({ fresh: wantsAdmin })
     if (wantsAdmin) {
       const session = getAdminSession(req, settings)
       if (!session) return sendJson(res, { ok: false, unauthorized: true, error: 'Admin login required' }, 401)

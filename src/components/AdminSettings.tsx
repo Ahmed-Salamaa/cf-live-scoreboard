@@ -21,7 +21,7 @@ interface Props {
   initialTab?: SettingsTab
   teams: Team[]
   onClose(): void
-  onSaved(): void
+  onSaved(savedGeneral: boolean): void | Promise<void>
   onUnauthorized?: () => void
 }
 
@@ -45,10 +45,22 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
   const [commonStandingName, setCommonStandingName] = useState('Overall')
   const [groupDrafts, setGroupDrafts] = useState<GroupDraft[]>([])
   const [storage, setStorage] = useState<'redis' | 'file' | 'memory'>('file')
+  const [dirtyGeneral, setDirtyGeneral] = useState(false)
+  const [dirtyGroups, setDirtyGroups] = useState(false)
+  const [saveSeq, setSaveSeq] = useState(0)
 
   useEffect(() => {
     if (open) setTab(initialTab)
   }, [open, initialTab])
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, saving, onClose])
 
   useEffect(() => {
     if (!open) return
@@ -60,6 +72,8 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
     setApiSecret('')
     setClearCredentials(false)
     setNewAdminPassword('')
+    setDirtyGeneral(false)
+    setDirtyGroups(false)
     fetch('/api/admin/settings', { credentials: 'same-origin' })
       .then(async (res) => {
         if (res.status === 401) {
@@ -106,33 +120,61 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
     setFreezeMinOverride(s.freezeMinOverride != null ? String(s.freezeMinOverride) : '')
     setForcePublicFreeze(s.forcePublicFreeze)
     setCommonStandingName(s.commonStandingName || 'Overall')
-    setGroupDrafts((s.groups ?? []).map((g) => makeGroupDraft(g)))
+    // Preserve draft keys so an open team picker stays open across saves
+    setGroupDrafts((prev) =>
+      (s.groups ?? []).map((g, i) => {
+        const match = prev.find((p) => p.id && p.id === g.id) ?? prev[i]
+        return match ? { ...g, key: match.key } : makeGroupDraft(g)
+      }),
+    )
+    setSaveSeq((n) => n + 1)
     setNewAdminPassword('')
     setStorage(s.storage)
+    setDirtyGeneral(false)
+    setDirtyGroups(false)
   }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
+    const sendGeneral = tab === 'general' || dirtyGeneral
+    const sendGroups = tab === 'groups' || dirtyGroups
+
+    if (sendGeneral && !/^\d{1,10}$/.test(contestId.trim())) {
+      setTab('general')
+      setError('Contest ID must be a positive integer (e.g. 732371).')
+      return
+    }
+    if (sendGeneral && newAdminPassword && newAdminPassword.length < 6) {
+      setTab('general')
+      setError('New admin password must be at least 6 characters.')
+      return
+    }
+    if (sendGroups && groupDrafts.some((g) => !g.name.trim())) {
+      setTab('groups')
+      setError('Every standing group must have a non-empty name.')
+      return
+    }
+
     setSaving(true)
     setError(null)
     setSavedMsg(null)
     try {
-      const payload =
-        tab === 'groups'
-          ? {
-              commonStandingName,
-              groups: groupDrafts.map(({ id, name, members }) => ({ id, name, members })),
-            }
-          : {
-              contestId,
-              apiKey: apiKey.trim() || undefined,
-              apiSecret: apiSecret.trim() || undefined,
-              clearCredentials,
-              asManager,
-              freezeMinOverride: freezeMinOverride.trim() === '' ? null : Number(freezeMinOverride),
-              forcePublicFreeze,
-              newAdminPassword: newAdminPassword || undefined,
-            }
+      const payload: Record<string, unknown> = {}
+      if (sendGeneral) {
+        payload.contestId = contestId.trim()
+        payload.apiKey = apiKey.trim() || undefined
+        payload.apiSecret = apiSecret.trim() || undefined
+        payload.clearCredentials = clearCredentials
+        payload.asManager = asManager
+        payload.freezeMinOverride = freezeMinOverride.trim() === '' ? null : Number(freezeMinOverride)
+        payload.forcePublicFreeze = forcePublicFreeze
+        payload.newAdminPassword = newAdminPassword || undefined
+      }
+      if (sendGroups) {
+        payload.commonStandingName = commonStandingName
+        payload.groups = groupDrafts.map(({ id, name, members }) => ({ id, name, members }))
+      }
+
       const res = await fetch('/api/admin/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -146,8 +188,14 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
       const json = await res.json()
       if (!res.ok || !json.ok) throw new Error(json.error || 'Failed to save settings')
       applyServerSettings(json.settings as SafeSettings)
-      setSavedMsg(tab === 'groups' ? 'Standing groups saved and scoreboard updated.' : 'Settings saved and scoreboard refreshed.')
-      onSaved()
+      setSavedMsg(
+        sendGeneral && sendGroups
+          ? 'Settings & standing groups saved.'
+          : sendGroups
+            ? 'Standing groups saved and scoreboard updated.'
+            : 'Settings saved and scoreboard refreshed.',
+      )
+      await onSaved(sendGeneral)
     } catch (err) {
       setError(String((err as Error)?.message || err))
     } finally {
@@ -156,8 +204,13 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className={`modal-card${tab === 'groups' ? ' wide' : ''}`} onClick={(e) => e.stopPropagation()}>
+    <div
+      className="modal-backdrop"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !saving) onClose()
+      }}
+    >
+      <div className={`modal-card${tab === 'groups' ? ' wide' : ''}`} onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <div>
             <h2>Admin Settings</h2>
@@ -169,7 +222,7 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
                   : 'Storage: in-memory on Vercel (add Upstash Redis / Vercel KV env vars to persist across cold starts)'}
             </span>
           </div>
-          <button type="button" onClick={onClose} title="Close">✕</button>
+          <button type="button" onClick={onClose} disabled={saving} title="Close">✕</button>
         </div>
 
         <div className="modal-tabs" role="tablist">
@@ -184,7 +237,7 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
               setTab('general')
             }}
           >
-            ⚙ General &amp; API
+            ⚙ General &amp; API{dirtyGeneral ? ' •' : ''}
           </button>
           <button
             type="button"
@@ -197,7 +250,7 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
               setTab('groups')
             }}
           >
-            👥 Standing Groups ({groupDrafts.length})
+            👥 Standing Groups ({groupDrafts.length}){dirtyGroups ? ' •' : ''}
           </button>
         </div>
 
@@ -218,7 +271,10 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
                     required
                     placeholder="e.g. 732371"
                     value={contestId}
-                    onChange={(e) => setContestId(e.target.value)}
+                    onChange={(e) => {
+                      setDirtyGeneral(true)
+                      setContestId(e.target.value)
+                    }}
                   />
                 </label>
 
@@ -230,7 +286,10 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
                     placeholder={hasKey ? '•••••••• (leave blank to keep current)' : 'Enter API key'}
                     value={apiKey}
                     disabled={clearCredentials}
-                    onChange={(e) => setApiKey(e.target.value)}
+                    onChange={(e) => {
+                      setDirtyGeneral(true)
+                      setApiKey(e.target.value)
+                    }}
                   />
                 </label>
 
@@ -242,17 +301,38 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
                     placeholder={hasSecret ? '•••••••• (leave blank to keep current)' : 'Enter API secret'}
                     value={apiSecret}
                     disabled={clearCredentials}
-                    onChange={(e) => setApiSecret(e.target.value)}
+                    onChange={(e) => {
+                      setDirtyGeneral(true)
+                      setApiSecret(e.target.value)
+                    }}
                   />
                 </label>
 
                 <label className="check-row">
-                  <input type="checkbox" checked={clearCredentials} onChange={(e) => setClearCredentials(e.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={clearCredentials}
+                    onChange={(e) => {
+                      setDirtyGeneral(true)
+                      setClearCredentials(e.target.checked)
+                      if (e.target.checked) {
+                        setApiKey('')
+                        setApiSecret('')
+                      }
+                    }}
+                  />
                   Clear stored API key &amp; secret
                 </label>
 
                 <label className="check-row">
-                  <input type="checkbox" checked={asManager} onChange={(e) => setAsManager(e.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={asManager}
+                    onChange={(e) => {
+                      setDirtyGeneral(true)
+                      setAsManager(e.target.checked)
+                    }}
+                  />
                   Use manager view (<code>asManager=true</code>) for unfrozen verdicts
                 </label>
 
@@ -264,12 +344,22 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
                     max={10000}
                     placeholder="Default"
                     value={freezeMinOverride}
-                    onChange={(e) => setFreezeMinOverride(e.target.value)}
+                    onChange={(e) => {
+                      setDirtyGeneral(true)
+                      setFreezeMinOverride(e.target.value)
+                    }}
                   />
                 </label>
 
                 <label className="check-row">
-                  <input type="checkbox" checked={forcePublicFreeze} onChange={(e) => setForcePublicFreeze(e.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={forcePublicFreeze}
+                    onChange={(e) => {
+                      setDirtyGeneral(true)
+                      setForcePublicFreeze(e.target.checked)
+                    }}
+                  />
                   Keep public scoreboard (<code>/</code>) frozen even after contest finishes
                 </label>
 
@@ -280,25 +370,41 @@ export function AdminSettings({ open, initialTab = 'general', teams, onClose, on
                     autoComplete="new-password"
                     placeholder="Leave blank to keep current password"
                     value={newAdminPassword}
-                    onChange={(e) => setNewAdminPassword(e.target.value)}
+                    onChange={(e) => {
+                      setDirtyGeneral(true)
+                      setNewAdminPassword(e.target.value)
+                    }}
                   />
                 </label>
               </>
             ) : (
               <AdminGroupsEditor
                 commonStandingName={commonStandingName}
-                onCommonStandingName={setCommonStandingName}
+                onCommonStandingName={(name) => {
+                  setDirtyGroups(true)
+                  setCommonStandingName(name)
+                }}
                 groups={groupDrafts}
-                onChangeGroups={setGroupDrafts}
+                onChangeGroups={(next) => {
+                  setDirtyGroups(true)
+                  setGroupDrafts(next)
+                }}
                 teams={teams}
                 storage={storage}
+                saveSeq={saveSeq}
               />
             )}
 
             <div className="modal-actions">
-              <button type="button" onClick={onClose}>Close</button>
+              <button type="button" onClick={onClose} disabled={saving}>Close</button>
               <button type="submit" className="primary" disabled={saving}>
-                {saving ? 'Saving…' : tab === 'groups' ? 'Save Groups & Reload' : 'Save & Reload'}
+                {saving
+                  ? 'Saving…'
+                  : dirtyGeneral && dirtyGroups
+                    ? 'Save All & Reload'
+                    : tab === 'groups'
+                      ? 'Save Groups & Reload'
+                      : 'Save & Reload'}
               </button>
             </div>
           </form>
