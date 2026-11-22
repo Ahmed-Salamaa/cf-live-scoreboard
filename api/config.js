@@ -13,6 +13,8 @@ export default async function handler(req, res) {
       asManager: settings.asManager,
       adminConfigured: isAdminConfigured(settings),
       isAdmin: isAdminRequest(req, settings),
+      commonStandingName: settings.commonStandingName || 'Overall',
+      groups: settings.groups ?? [],
     }),
   )
 }

@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AdminLogin } from './components/AdminLogin'
-import { AdminSettings } from './components/AdminSettings'
+import { AdminSettings, type SettingsTab } from './components/AdminSettings'
 import { Controls } from './components/Controls'
 import { Feed, type FeedItem } from './components/Feed'
 import { Scoreboard } from './components/Scoreboard'
-import { computeBoard, firstSolves, subVisual, verdictLabel, verifyAgainstOfficial } from './engine/scoring'
+import { filterTeamsForGroup, scopeContestToGroup } from './engine/groups'
+import { computeBoard, firstSolves, subVisual, verdictLabel, verifyAgainstOfficial, type StateOf } from './engine/scoring'
 import { stateFn } from './engine/reveal'
+import type { ContestData, Row } from './engine/types'
 import { useAdminSession, useContestData, useNowSec, useReveal } from './hooks'
 
 const hm = (sec: number) => {
@@ -29,6 +31,27 @@ const lsSet = (k: string, v: string) => {
   }
 }
 
+function readStandingUrl() {
+  const sp = new URLSearchParams(window.location.search)
+  return {
+    group: sp.get('group') || null,
+    viewAll: sp.get('view') === 'all',
+  }
+}
+
+function syncStandingUrl(group: string | null, viewAll: boolean) {
+  const url = new URL(window.location.href)
+  if (viewAll) {
+    url.searchParams.set('view', 'all')
+    url.searchParams.delete('group')
+  } else {
+    url.searchParams.delete('view')
+    if (group) url.searchParams.set('group', group)
+    else url.searchParams.delete('group')
+  }
+  window.history.replaceState(null, '', url.pathname + url.search + url.hash)
+}
+
 interface PageProps {
   mode: 'user' | 'admin'
   theme: string
@@ -41,8 +64,32 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
   const isAdmin = mode === 'admin'
   const [paused, setPaused] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const { data, error, loading, reload } = useContestData(!paused, { isAdmin, onUnauthorized })
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('general')
+  const { data, groups, commonStandingName, error, loading, reload } = useContestData(!paused, { isAdmin, onUnauthorized })
   const nowSec = useNowSec(data)
+
+  const initialUrl = useMemo(readStandingUrl, [])
+  const [selectedGroupKey, setSelectedGroupKey] = useState<string | null>(initialUrl.group)
+  const [viewAll, setViewAll] = useState<boolean>(initialUrl.viewAll)
+
+  const activeGroup = useMemo(() => {
+    if (!selectedGroupKey || groups.length === 0) return null
+    const lower = selectedGroupKey.toLowerCase()
+    return groups.find((g) => g.id.toLowerCase() === lower || g.name.toLowerCase() === lower) ?? null
+  }, [groups, selectedGroupKey])
+
+  const effectiveViewAll = groups.length > 0 && viewAll
+  const activeData = useMemo(() => {
+    if (!data) return null
+    return activeGroup ? scopeContestToGroup(data, activeGroup) : data
+  }, [data, activeGroup])
+
+  const groupCounts = useMemo(() => {
+    const map = new Map<string, number>()
+    if (!data) return map
+    for (const g of groups) map.set(g.id, filterTeamsForGroup(data.teams, g).length)
+    return map
+  }, [data, groups])
 
   const [speed, setSpeed] = useState(() => Number(lsGet('speed')) || 3)
   useEffect(() => lsSet('speed', String(speed)), [speed])
@@ -67,29 +114,41 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
   const effectiveShowFinal = isAdmin && showFinal
   const frozen = !!data && !effectiveShowFinal && nowSec >= freezeAt
   const hiddenCount = useMemo(
-    () => (data ? data.submissions.filter((s) => s.timeSec >= freezeAt && (!isAdmin || s.verdict !== null)).length : 0),
-    [data, freezeAt, isAdmin],
+    () => (activeData ? activeData.submissions.filter((s) => s.timeSec >= freezeAt && (!isAdmin || s.verdict !== null)).length : 0),
+    [activeData, freezeAt, isAdmin],
   )
 
-  const reveal = useReveal(isAdmin ? data : null, freezeAt, speed, moveMs)
+  const reveal = useReveal(isAdmin && !effectiveViewAll ? activeData : null, freezeAt, speed, moveMs)
   const st = isAdmin ? reveal.st : null
   useEffect(() => setPaused(st !== null), [st])
 
-  const first = useMemo(() => (data ? firstSolves(data) : new Map<string, number>()), [data])
+  const first = useMemo(() => (activeData ? firstSolves(activeData) : new Map<string, number>()), [activeData])
   const rows = useMemo(() => {
-    if (!data) return []
-    if (st) return computeBoard(data, stateFn(st))
-    return computeBoard(data, (s) => (frozen && s.timeSec >= freezeAt ? 'hidden' : 'final'))
-  }, [data, st, frozen, freezeAt])
+    if (!activeData || effectiveViewAll) return []
+    if (st) return computeBoard(activeData, stateFn(st))
+    return computeBoard(activeData, (s) => (frozen && s.timeSec >= freezeAt ? 'hidden' : 'final'))
+  }, [activeData, effectiveViewAll, st, frozen, freezeAt])
 
-  const teamName = useMemo(() => new Map((data?.teams ?? []).map((t) => [t.id, t.name])), [data])
+  // Compute all standings together when "All standings" view is active
+  const allStandings = useMemo(() => {
+    if (!data || !effectiveViewAll) return [] as Array<{ id: string | null; title: string; scoped: ContestData; rows: Row[] }>
+    const stateOf: StateOf = (s) => (frozen && s.timeSec >= freezeAt ? 'hidden' : 'final')
+    const out: Array<{ id: string | null; title: string; scoped: ContestData; rows: Row[] }> = groups.map((g) => {
+      const scoped = scopeContestToGroup(data, g)
+      return { id: g.id, title: g.name, scoped, rows: computeBoard(scoped, stateOf) }
+    })
+    out.push({ id: null, title: commonStandingName, scoped: data, rows: computeBoard(data, stateOf) })
+    return out
+  }, [data, effectiveViewAll, groups, commonStandingName, frozen, freezeAt])
+
+  const teamName = useMemo(() => new Map((activeData?.teams ?? []).map((t) => [t.id, t.name])), [activeData])
 
   const feed: FeedItem[] = useMemo(() => {
-    if (!data) return []
+    if (!activeData || effectiveViewAll) return []
     if (st) {
       const items: FeedItem[] = []
       if (st.curSubId != null) {
-        const s = data.submissions.find((x) => x.id === st.curSubId)
+        const s = activeData.submissions.find((x) => x.id === st.curSubId)
         if (s) items.push({ key: `p${s.id}`, team: teamName.get(s.teamId) ?? s.teamId, problem: s.problem, verdict: null, visual: 'pending', timeSec: s.timeSec })
       }
       for (let i = st.log.length - 1; i >= 0 && items.length < 80; i--) {
@@ -107,13 +166,16 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
       return items
     }
     const out: FeedItem[] = []
-    const subs = data.submissions
+    const subs = activeData.submissions
     const vis = [...subs].filter((s) => !(frozen && s.timeSec >= freezeAt)).sort((a, b) => b.timeSec - a.timeSec || b.id - a.id).slice(0, 80)
     for (const s of vis) out.push({ key: `s${s.id}`, team: teamName.get(s.teamId) ?? s.teamId, problem: s.problem, verdict: s.verdict, visual: subVisual(s, 'final', first), timeSec: s.timeSec })
     return out
-  }, [data, st, frozen, freezeAt, teamName, first])
+  }, [activeData, effectiveViewAll, st, frozen, freezeAt, teamName, first])
 
-  const verification = useMemo(() => (isAdmin && data && data.source !== 'demo' ? verifyAgainstOfficial(data) : null), [isAdmin, data])
+  const verification = useMemo(
+    () => (isAdmin && activeData && activeData.source !== 'demo' ? verifyAgainstOfficial(activeData) : null),
+    [isAdmin, activeData],
+  )
 
   const { running: revealRunning, setRunning: setRevealRunning, stepOnce } = reveal
   // keyboard shortcuts (admin unfreeze mode only)
@@ -133,6 +195,26 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
     return () => window.removeEventListener('keydown', onKey)
   }, [isAdmin, st, revealRunning, setRevealRunning, stepOnce])
 
+  const openModal = (tab: SettingsTab) => {
+    setSettingsTab(tab)
+    setSettingsOpen(true)
+  }
+
+  const selectStanding = (groupId: string | null) => {
+    if (st) return
+    setViewAll(false)
+    setSelectedGroupKey(groupId)
+    syncStandingUrl(groupId, false)
+  }
+
+  const toggleViewAll = () => {
+    if (st) return
+    const next = !viewAll
+    setViewAll(next)
+    if (next) setSelectedGroupKey(null)
+    syncStandingUrl(next ? null : selectedGroupKey, next)
+  }
+
   if (loading && !data) return <div className="center">Loading contest…</div>
   if (!data)
     return (
@@ -141,13 +223,18 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
         <div>
           <button onClick={reload}>Retry</button>{' '}
           {isAdmin && (
-            <button onClick={() => setSettingsOpen(true)}>⚙ Settings</button>
-          )}{' '}
+            <>
+              <button onClick={() => openModal('groups')}>👥 Groups</button>{' '}
+              <button onClick={() => openModal('general')}>⚙ Settings</button>{' '}
+            </>
+          )}
           <a href="?demo">Try demo data</a>
         </div>
         {isAdmin && (
           <AdminSettings
             open={settingsOpen}
+            initialTab={settingsTab}
+            teams={[]}
             onClose={() => setSettingsOpen(false)}
             onSaved={reload}
             onUnauthorized={onUnauthorized}
@@ -159,16 +246,17 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
   const phase = data.contest.phase
   const running = nowSec >= 0 && nowSec < Infinity && nowSec < data.contest.durationSec
   let startHint: string | null = null
-  if (effectiveShowFinal) startHint = 'Turn off “Show final” to see the frozen standings.'
+  if (effectiveViewAll) startHint = 'Select a single standing tab above to run unfreezing.'
+  else if (effectiveShowFinal) startHint = 'Turn off “Show final” to see the frozen standings.'
   else if (!frozen) startHint = `The scoreboard freezes at ${hm(freezeAt)} (contest time).`
   else if (hiddenCount === 0) startHint = 'No submissions were made during the frozen period.'
   else startHint = `${hiddenCount} hidden submissions${phase !== 'FINISHED' ? ' — contest is still running; this previews with manager data' : ''}.`
 
   let message = ''
-  if (st) {
+  if (st && activeData) {
     if (st.phase === 'finished') message = '🏁 Final standings revealed.'
     else if (st.phase === 'pending' && st.curSubId != null) {
-      const s = data.submissions.find((x) => x.id === st.curSubId)
+      const s = activeData.submissions.find((x) => x.id === st.curSubId)
       if (s) message = `Revealing ${teamName.get(s.teamId)} · problem ${s.problem} …`
     } else if (st.log.length) {
       const l = st.log[st.log.length - 1]
@@ -177,7 +265,16 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
     } else message = 'Ready — starting from the bottom of the frozen standings.'
   }
 
-  const curProblem = st?.curSubId != null ? data.submissions.find((x) => x.id === st.curSubId)?.problem ?? null : st?.log.length ? st.log[st.log.length - 1].problem : null
+  const curProblem =
+    st && activeData
+      ? st.curSubId != null
+        ? activeData.submissions.find((x) => x.id === st.curSubId)?.problem ?? null
+        : st.log.length
+          ? st.log[st.log.length - 1].problem
+          : null
+      : null
+
+  const standingSuffix = activeGroup ? ` · ${activeGroup.name}` : groups.length > 0 ? ` · ${commonStandingName}` : ''
 
   return (
     <div className="app">
@@ -225,10 +322,19 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
           <button onClick={onToggleTheme} title="Toggle theme">{theme === 'dark' ? '☀' : '🌙'}</button>
           {isAdmin && (
             <>
-              <button onClick={() => setSettingsOpen(true)} disabled={!!st} title="Configure contest ID, API credentials, and freeze settings">
+              <button onClick={() => openModal('groups')} disabled={!!st} title="Create and manage group standings">
+                👥 Groups{groups.length > 0 ? ` (${groups.length})` : ''}
+              </button>
+              <button onClick={() => openModal('general')} disabled={!!st} title="Configure contest ID, API credentials, and freeze settings">
                 ⚙ Settings
               </button>
-              <a className="btn-link" href="/" target="_blank" rel="noreferrer" title="Open public user scoreboard">
+              <a
+                className="btn-link"
+                href={activeGroup ? `/?group=${encodeURIComponent(activeGroup.id)}` : effectiveViewAll ? '/?view=all' : '/'}
+                target="_blank"
+                rel="noreferrer"
+                title="Open public user scoreboard"
+              >
                 Public view ↗
               </a>
               <button onClick={onLogout} title="Sign out of admin">
@@ -238,6 +344,42 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
           )}
         </div>
       </header>
+
+      {groups.length > 0 && (
+        <nav className="standings-bar" aria-label="Standings">
+          <div className="standings-tabs">
+            <button
+              type="button"
+              className={`standing-tab${!effectiveViewAll && !activeGroup ? ' active' : ''}`}
+              disabled={!!st}
+              onClick={() => selectStanding(null)}
+              title="Common standing including all participants"
+            >
+              {commonStandingName} <span className="count">{data.teams.length}</span>
+            </button>
+            {groups.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                className={`standing-tab${!effectiveViewAll && activeGroup?.id === g.id ? ' active' : ''}`}
+                disabled={!!st}
+                onClick={() => selectStanding(g.id)}
+              >
+                {g.name} <span className="count">{groupCounts.get(g.id) ?? 0}</span>
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className={`standing-tab view-all${effectiveViewAll ? ' active' : ''}`}
+            disabled={!!st}
+            onClick={toggleViewAll}
+            title="Show all group standings and the common standing together on one page"
+          >
+            {effectiveViewAll ? '✓ All together' : '⊞ View all together'}
+          </button>
+        </nav>
+      )}
 
       {error && <div className="notice warn">⚠ {error}</div>}
       {data.contest.type !== 'ICPC' && <div className="notice warn">This contest is of type {data.contest.type}; scoring here follows ICPC rules (solved, then penalty).</div>}
@@ -250,7 +392,7 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
       {isAdmin && (
         <Controls
           active={!!st}
-          canStart={frozen && hiddenCount > 0}
+          canStart={frozen && hiddenCount > 0 && !effectiveViewAll}
           startHint={startHint}
           running={reveal.running}
           finished={st?.phase === 'finished'}
@@ -271,19 +413,48 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
         />
       )}
 
-      <main>
-        <Scoreboard
-          rows={rows}
-          problems={data.problems}
-          curTeamId={st?.curTeamId ?? null}
-          curProblem={curProblem}
-          version={st?.version ?? 0}
-          move={st?.move ?? null}
-          moveMs={moveMs}
-          follow={follow && !!st}
-        />
-        <Feed items={feed} title={st ? 'Reveal log' : frozen ? 'Submissions (before freeze)' : 'Latest submissions'} />
-      </main>
+      {effectiveViewAll ? (
+        <div className="multi-standings">
+          {allStandings.map((entry) => (
+            <section key={entry.id ?? '__common__'} className="standing-section">
+              <div className="standing-section-head">
+                <h2>
+                  {entry.title}{' '}
+                  <span className="badge">{entry.id === null ? 'Common Standing' : 'Group'}</span>{' '}
+                  <span className="muted">({entry.rows.length} teams)</span>
+                </h2>
+                <button type="button" onClick={() => selectStanding(entry.id)}>
+                  Focus standing ↗
+                </button>
+              </div>
+              <Scoreboard
+                rows={entry.rows}
+                problems={data.problems}
+                curTeamId={null}
+                curProblem={null}
+                version={0}
+                move={null}
+                moveMs={moveMs}
+                follow={false}
+              />
+            </section>
+          ))}
+        </div>
+      ) : (
+        <main>
+          <Scoreboard
+            rows={rows}
+            problems={data.problems}
+            curTeamId={st?.curTeamId ?? null}
+            curProblem={curProblem}
+            version={st?.version ?? 0}
+            move={st?.move ?? null}
+            moveMs={moveMs}
+            follow={follow && !!st}
+          />
+          <Feed items={feed} title={(st ? 'Reveal log' : frozen ? 'Submissions (before freeze)' : 'Latest submissions') + standingSuffix} />
+        </main>
+      )}
 
       <footer>
         <span className="legend"><i className="lg first" /> First solve 🎈🎈</span>
@@ -296,6 +467,8 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
       {isAdmin && (
         <AdminSettings
           open={settingsOpen}
+          initialTab={settingsTab}
+          teams={data.teams}
           onClose={() => setSettingsOpen(false)}
           onSaved={reload}
           onUnauthorized={onUnauthorized}

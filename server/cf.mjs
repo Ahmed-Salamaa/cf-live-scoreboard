@@ -140,14 +140,19 @@ async function getRawContest(settings, cacheDir) {
 export async function getContest({ isAdmin = false, cacheDir = null, settings = null } = {}) {
   const s = settings ?? (await getSettings())
   const raw = await getRawContest(s, cacheDir)
+  const meta = {
+    groups: s.groups ?? [],
+    commonStandingName: s.commonStandingName || 'Overall',
+  }
   if (isAdmin) {
     if (raw.ok && raw.standings && typeof s.freezeMinOverride === 'number') {
       return {
         ...raw,
+        ...meta,
         standings: { ...raw.standings, contest: { ...raw.standings.contest, freezeDurationSeconds: s.freezeMinOverride * 60 } },
       }
     }
-    return raw
+    return { ...raw, ...meta }
   }
-  return sanitizeForPublic(raw, s)
+  return { ...sanitizeForPublic(raw, s), ...meta }
 }

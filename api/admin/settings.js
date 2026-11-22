@@ -30,7 +30,7 @@ export default async function handler(req, res) {
 
   let body
   try {
-    body = await readJsonBody(req)
+    body = await readJsonBody(req, 262144)
   } catch (e) {
     res.statusCode = e?.statusCode || 400
     res.end(JSON.stringify({ ok: false, error: e?.message || 'Invalid request body' }))
@@ -45,6 +45,8 @@ export default async function handler(req, res) {
     asManager: body?.asManager,
     freezeMinOverride: body?.freezeMinOverride,
     forcePublicFreeze: body?.forcePublicFreeze,
+    commonStandingName: body?.commonStandingName,
+    groups: body?.groups,
   }
 
   if (typeof body?.newAdminPassword === 'string' && body.newAdminPassword.length > 0) {

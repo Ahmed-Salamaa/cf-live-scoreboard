@@ -74,6 +74,8 @@ const server = http.createServer(async (req, res) => {
       asManager: settings.asManager,
       adminConfigured: isAdminConfigured(settings),
       isAdmin: isAdminRequest(req, settings),
+      commonStandingName: settings.commonStandingName || 'Overall',
+      groups: settings.groups ?? [],
     })
   }
 
@@ -130,7 +132,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== 'PUT' && req.method !== 'POST') return sendJson(res, { ok: false, error: 'Method not allowed' }, 405)
     let body
     try {
-      body = await readJsonBody(req)
+      body = await readJsonBody(req, 262144)
     } catch (e) {
       return sendJson(res, { ok: false, error: e?.message || 'Invalid request body' }, e?.statusCode || 400)
     }
@@ -142,6 +144,8 @@ const server = http.createServer(async (req, res) => {
       asManager: body?.asManager,
       freezeMinOverride: body?.freezeMinOverride,
       forcePublicFreeze: body?.forcePublicFreeze,
+      commonStandingName: body?.commonStandingName,
+      groups: body?.groups,
     }
     if (typeof body?.newAdminPassword === 'string' && body.newAdminPassword.length > 0) {
       if (body.newAdminPassword.length < 6) return sendJson(res, { ok: false, error: 'New admin password must be at least 6 characters.' }, 400)

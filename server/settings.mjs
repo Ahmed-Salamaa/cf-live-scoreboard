@@ -6,6 +6,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const SETTINGS_FILE = path.join(root, 'data', 'settings.json')
 const REDIS_KEY = 'cf_live_scoreboard:settings'
 const REDIS_CACHE_MS = 5000
+const DEFAULT_COMMON_NAME = 'Overall'
 
 function redisConfig() {
   const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || ''
@@ -19,6 +20,84 @@ export function storageMode() {
   return 'memory'
 }
 
+function normalizeMembers(raw) {
+  const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/[\r\n,;]+/) : []
+  const seen = new Set()
+  const out = []
+  for (const entry of list) {
+    if (typeof entry !== 'string') continue
+    const clean = entry.trim().slice(0, 120)
+    if (!clean) continue
+    const key = clean.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(clean)
+    if (out.length >= 2000) break
+  }
+  return out
+}
+
+function slugifyId(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+}
+
+export function sanitizeGroups(raw, { strict = false } = {}) {
+  if (!Array.isArray(raw)) {
+    if (strict) {
+      const err = new Error('Groups must be an array.')
+      err.statusCode = 400
+      throw err
+    }
+    return []
+  }
+  if (raw.length > 50) {
+    const err = new Error('Maximum 50 standing groups are allowed.')
+    err.statusCode = 400
+    throw err
+  }
+  const usedIds = new Set()
+  const out = []
+  for (let i = 0; i < raw.length; i++) {
+    const g = raw[i]
+    const name = typeof g?.name === 'string' ? g.name.trim().slice(0, 80) : ''
+    if (!name) {
+      if (strict) {
+        const err = new Error(`Group #${i + 1} must have a non-empty name.`)
+        err.statusCode = 400
+        throw err
+      }
+      continue
+    }
+    const baseId = slugifyId(g?.id) || slugifyId(name) || `group-${i + 1}`
+    let id = baseId
+    let suffix = 2
+    while (usedIds.has(id) || id === 'all') {
+      id = `${baseId}-${suffix++}`
+    }
+    usedIds.add(id)
+    out.push({
+      id,
+      name,
+      members: normalizeMembers(g?.members),
+    })
+  }
+  return out
+}
+
+function envGroups() {
+  const raw = process.env.CF_GROUPS
+  if (!raw) return []
+  try {
+    return sanitizeGroups(JSON.parse(raw))
+  } catch {
+    return []
+  }
+}
+
 function envDefaults() {
   return {
     contestId: process.env.CF_CONTEST_ID || '732371',
@@ -27,6 +106,8 @@ function envDefaults() {
     asManager: (process.env.CF_AS_MANAGER ?? 'true') !== 'false',
     freezeMinOverride: null,
     forcePublicFreeze: false,
+    commonStandingName: (process.env.CF_COMMON_STANDING_NAME || '').trim() || DEFAULT_COMMON_NAME,
+    groups: envGroups(),
     adminPasswordHash: process.env.ADMIN_PASSWORD_HASH || '',
     adminPassword: process.env.ADMIN_PASSWORD || '',
   }
@@ -100,6 +181,9 @@ export async function getSettings() {
     asManager: typeof ov.asManager === 'boolean' ? ov.asManager : base.asManager,
     freezeMinOverride: typeof ov.freezeMinOverride === 'number' && Number.isFinite(ov.freezeMinOverride) ? ov.freezeMinOverride : base.freezeMinOverride,
     forcePublicFreeze: typeof ov.forcePublicFreeze === 'boolean' ? ov.forcePublicFreeze : base.forcePublicFreeze,
+    commonStandingName:
+      typeof ov.commonStandingName === 'string' && ov.commonStandingName.trim() ? ov.commonStandingName.trim().slice(0, 80) : base.commonStandingName,
+    groups: Array.isArray(ov.groups) ? sanitizeGroups(ov.groups) : base.groups,
     adminPasswordHash: typeof ov.adminPasswordHash === 'string' && ov.adminPasswordHash ? ov.adminPasswordHash : base.adminPasswordHash,
     adminPassword: base.adminPassword,
     storage: storageMode(),
@@ -115,6 +199,8 @@ export function toSafeAdminSettings(s) {
     asManager: s.asManager,
     freezeMinOverride: s.freezeMinOverride,
     forcePublicFreeze: s.forcePublicFreeze,
+    commonStandingName: s.commonStandingName || DEFAULT_COMMON_NAME,
+    groups: sanitizeGroups(s.groups ?? []),
     storage: s.storage,
   }
 }
@@ -165,6 +251,15 @@ export async function updateSettings(patch) {
 
   if (typeof patch.forcePublicFreeze === 'boolean') {
     next.forcePublicFreeze = patch.forcePublicFreeze
+  }
+
+  if (patch.commonStandingName !== undefined) {
+    const name = String(patch.commonStandingName ?? '').trim().slice(0, 80)
+    next.commonStandingName = name || DEFAULT_COMMON_NAME
+  }
+
+  if (patch.groups !== undefined) {
+    next.groups = sanitizeGroups(patch.groups, { strict: true })
   }
 
   if (typeof patch.adminPasswordHash === 'string' && patch.adminPasswordHash.startsWith('scrypt$')) {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { normalize } from './engine/codeforces'
 import { makeDemo } from './engine/demo'
 import { initReveal, pickNext, resolveCurrent, revealAll, type RevealState } from './engine/reveal'
-import type { ContestData } from './engine/types'
+import type { ContestData, StandingGroup } from './engine/types'
 
 const POLL_MS = 15000
 
@@ -15,12 +15,21 @@ export interface ContestDataOptions {
 export function useContestData(pollingEnabled: boolean, opts: ContestDataOptions = {}) {
   const { isAdmin = false, enabled = true, onUnauthorized } = opts
   const [data, setData] = useState<ContestData | null>(null)
+  const [groups, setGroups] = useState<StandingGroup[]>([])
+  const [commonStandingName, setCommonStandingName] = useState<string>('Overall')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(enabled)
   const enabledRef = useRef(pollingEnabled)
   enabledRef.current = pollingEnabled
   const onUnauthRef = useRef(onUnauthorized)
   onUnauthRef.current = onUnauthorized
+
+  const applyMeta = useCallback((json: { groups?: unknown; commonStandingName?: unknown }) => {
+    if (Array.isArray(json?.groups)) setGroups(json.groups as StandingGroup[])
+    if (typeof json?.commonStandingName === 'string' && json.commonStandingName.trim()) {
+      setCommonStandingName(json.commonStandingName.trim())
+    }
+  }, [])
 
   const load = useCallback(
     async (fromPoll = false) => {
@@ -29,6 +38,12 @@ export function useContestData(pollingEnabled: boolean, opts: ContestDataOptions
         if (new URLSearchParams(location.search).has('demo')) {
           setData((d) => d ?? makeDemo())
           setError(null)
+          try {
+            const cfgRes = await fetch('/api/config', { credentials: 'same-origin' })
+            if (cfgRes.ok) applyMeta(await cfgRes.json())
+          } catch {
+            /* ignore in offline demo */
+          }
           return
         }
         const endpoint = isAdmin ? '/api/contest?admin=1' : '/api/contest'
@@ -39,6 +54,7 @@ export function useContestData(pollingEnabled: boolean, opts: ContestDataOptions
         }
         const json = await res.json()
         if (fromPoll && !enabledRef.current) return
+        applyMeta(json)
         if (json.ok) {
           setData(normalize(json))
           setError(json.error ? `Showing saved data (${json.error})` : null)
@@ -52,7 +68,7 @@ export function useContestData(pollingEnabled: boolean, opts: ContestDataOptions
         setLoading(false)
       }
     },
-    [enabled, isAdmin],
+    [enabled, isAdmin, applyMeta],
   )
 
   useEffect(() => {
@@ -72,7 +88,7 @@ export function useContestData(pollingEnabled: boolean, opts: ContestDataOptions
   }, [enabled, pollingEnabled, live, load])
 
   const reload = useCallback(() => load(false), [load])
-  return { data, error, loading, reload }
+  return { data, groups, commonStandingName, error, loading, reload }
 }
 
 export function useAdminSession(active: boolean) {

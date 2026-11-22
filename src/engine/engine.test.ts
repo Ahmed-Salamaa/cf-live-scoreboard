@@ -3,7 +3,8 @@ import { computeBoard, firstSolves, subVisual, verifyAgainstOfficial } from './s
 import { initReveal, pickNext, resolveCurrent, revealAll, stateFn } from './reveal'
 import { normalize } from './codeforces'
 import { makeDemo } from './demo'
-import type { ContestData, Submission } from './types'
+import { findUnassignedTeams, findUnmatchedMembers, parseMembersText, scopeContestToGroup } from './groups'
+import type { ContestData, StandingGroup, Submission } from './types'
 
 let nextId = 1
 const sub = (teamId: string, problem: string, min: number, verdict: string | null, sec = 0): Submission => ({
@@ -255,5 +256,78 @@ describe('normalize (Codeforces API shape)', () => {
     const v = verifyAgainstOfficial(d)!
     expect(v.mismatches).toEqual([])
     expect(v.checked).toBe(2)
+  })
+})
+
+describe('standing groups', () => {
+  it('parses and deduplicates members case-insensitively and finds unassigned/unmatched entries', () => {
+    expect(parseMembersText(' alice, BOB\nalice; carol , ')).toEqual(['alice', 'BOB', 'carol'])
+
+    const d = make([], ['a', 'b', 'c'])
+    d.teams = [
+      { id: 't1', name: 'Team Alpha', members: ['alice', 'al2'] },
+      { id: 't2', name: 'bob_solo', members: ['bob_solo'] },
+      { id: 't3', name: 'charlie', members: ['charlie'] },
+    ]
+    const g1: StandingGroup = { id: 'g1', name: 'Seniors', members: ['ALICE', 'ghost_user'] }
+    const g2: StandingGroup = { id: 'g2', name: 'Juniors', members: ['t2'] }
+    expect(findUnmatchedMembers(d.teams, g1)).toEqual(['ghost_user'])
+    expect(findUnassignedTeams(d.teams, [g1, g2]).map((t) => t.id)).toEqual(['t3'])
+  })
+
+  it('scopes scoring, ranking (1..K), first solves, verification, and reveal to a group without affecting the common standing', () => {
+    const d: ContestData = {
+      contest: { id: 1, name: 'Split', type: 'ICPC', phase: 'FINISHED', durationSec: 300 * 60, freezeSec: 3600, relativeSec: 300 * 60 },
+      problems: [{ index: 'A', name: 'A' }, { index: 'B', name: 'B' }],
+      teams: [
+        { id: 't1', name: 'Alpha', members: ['alice'] },
+        { id: 't2', name: 'Beta', members: ['bob'] },
+        { id: 't3', name: 'Gamma', members: ['carol'] },
+      ],
+      submissions: [
+        sub('t1', 'A', 10, 'OK'), // overall first solve for A (Group 1)
+        sub('t2', 'A', 20, 'OK'), // first solve for A inside Group 2
+        sub('t3', 'B', 250, 'OK'), // hidden in Group 2
+      ],
+      official: {
+        t1: { solved: 1, penalty: 10 },
+        t2: { solved: 1, penalty: 20 },
+        t3: { solved: 1, penalty: 250 },
+      },
+      fetchedAt: 0,
+      source: 'live',
+    }
+
+    const group2: StandingGroup = { id: 'div2', name: 'Div 2', members: ['bob', 'Gamma'] }
+    const scoped = scopeContestToGroup(d, group2)
+    expect(scoped.teams.map((t) => t.id)).toEqual(['t2', 't3'])
+    expect(scoped.submissions.map((s) => s.teamId)).toEqual(['t2', 't3'])
+
+    // Common standing keeps all 3 teams and t1 has rank 1 + firstSolve on A
+    const commonRows = computeBoard(d, final)
+    expect(commonRows.map((r) => [r.team.id, r.rank, r.cells.A.firstSolve])).toEqual([
+      ['t1', 1, true],
+      ['t2', 2, false],
+      ['t3', 3, false],
+    ])
+
+    // Group 2 standing re-ranks 1..2 and awards Group 2 firstSolve on A to t2
+    const groupRows = computeBoard(scoped, final)
+    expect(groupRows.map((r) => [r.team.id, r.rank, r.cells.A.firstSolve])).toEqual([
+      ['t2', 1, true],
+      ['t3', 2, false],
+    ])
+    expect(verifyAgainstOfficial(scoped)!.mismatches).toEqual([])
+
+    // Reveal scoped to Group 2 only counts Group 2's hidden submission
+    const rev = initReveal(scoped, 240 * 60)
+    expect(rev.total).toBe(1)
+    const fin = revealAll(scoped, rev)
+    expect(fin.phase).toBe('finished')
+
+    // Empty group does not fail scoring or reveal
+    const emptyScoped = scopeContestToGroup(d, { id: 'empty', name: 'Empty', members: ['nobody'] })
+    expect(computeBoard(emptyScoped, final)).toEqual([])
+    expect(pickNext(emptyScoped, initReveal(emptyScoped, 240 * 60)).phase).toBe('finished')
   })
 })

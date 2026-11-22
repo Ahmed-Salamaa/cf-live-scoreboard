@@ -139,19 +139,23 @@ export function Scoreboard({ rows, problems, curTeamId, curProblem, version, mov
             </div>
           ))}
         </div>
-        <div className="rows" ref={rowsRef} style={{ height: rows.length * ROW_H }}>
-          {rows.map((r, i) => (
-            <RowView
-              key={r.team.id}
-              row={r}
-              index={i}
-              problems={problems}
-              isCurrent={r.team.id === curTeamId}
-              curProblem={curProblem}
-              version={version}
-              move={move}
-            />
-          ))}
+        <div className="rows" ref={rowsRef} style={{ height: rows.length * ROW_H, minHeight: rows.length === 0 ? 72 : undefined }}>
+          {rows.length === 0 ? (
+            <div className="board-empty muted">No participants match this standing yet.</div>
+          ) : (
+            rows.map((r, i) => (
+              <RowView
+                key={r.team.id}
+                row={r}
+                index={i}
+                problems={problems}
+                isCurrent={r.team.id === curTeamId}
+                curProblem={curProblem}
+                version={version}
+                move={move}
+              />
+            ))
+          )}
         </div>
       </div>
     </div>

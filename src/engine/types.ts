@@ -67,6 +67,13 @@ export interface Cell {
   firstSolve: boolean
 }
 
+export interface StandingGroup {
+  id: string
+  name: string
+  /** Handles, team names, or team IDs belonging to this group (matched case-insensitively). */
+  members: string[]
+}
+
 export interface Row {
   team: Team
   cells: Record<string, Cell>

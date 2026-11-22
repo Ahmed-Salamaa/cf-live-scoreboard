@@ -13,7 +13,7 @@ import {
   verifySessionPayload,
 } from './auth.mjs'
 import { sanitizeForPublic } from './cf.mjs'
-import { toSafeAdminSettings } from './settings.mjs'
+import { sanitizeGroups, toSafeAdminSettings } from './settings.mjs'
 
 describe('admin auth', () => {
   const origPass = process.env.ADMIN_PASSWORD
@@ -183,9 +183,29 @@ describe('toSafeAdminSettings', () => {
     })
     expect(safe.hasKey).toBe(true)
     expect(safe.hasSecret).toBe(true)
+    expect(safe.commonStandingName).toBe('Overall')
+    expect(safe.groups).toEqual([])
     expect(safe).not.toHaveProperty('apiKey')
     expect(safe).not.toHaveProperty('apiSecret')
     expect(safe).not.toHaveProperty('adminPasswordHash')
     expect(safe).not.toHaveProperty('adminPassword')
+  })
+})
+
+describe('sanitizeGroups', () => {
+  it('generates unique URL-safe IDs, deduplicates members, and rejects empty names in strict mode', () => {
+    const groups = sanitizeGroups([
+      { name: 'Div 1', members: ['alice', 'ALICE', ' bob '] },
+      { name: 'Div 1', members: 'carol, dave\neve' },
+      { id: 'all', name: 'All', members: ['x'] },
+      { name: 'المستوى الأول', members: ['y'] },
+    ])
+    expect(groups).toEqual([
+      { id: 'div-1', name: 'Div 1', members: ['alice', 'bob'] },
+      { id: 'div-1-2', name: 'Div 1', members: ['carol', 'dave', 'eve'] },
+      { id: 'all-2', name: 'All', members: ['x'] },
+      { id: 'group-4', name: 'المستوى الأول', members: ['y'] },
+    ])
+    expect(() => sanitizeGroups([{ name: '  ', members: [] }], { strict: true })).toThrow()
   })
 })
