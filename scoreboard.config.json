@@ -57,5 +57,15 @@
         "Ahmedsultan18"
       ]
     }
-  ]
+  ],
+  "balloonColors": {
+    "B": "#ffff00",
+    "C": "#0090ff",
+    "D": "#ffffff",
+    "E": "#6e56cf",
+    "F": "#e93d82",
+    "G": "#dba9a9",
+    "I": "#000000",
+    "J": "#8e8c99"
+  }
 }
