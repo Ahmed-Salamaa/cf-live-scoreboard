@@ -2,8 +2,9 @@ import { memo, useEffect, useMemo, useRef, type CSSProperties } from 'react'
 import type { RankMove } from '../engine/reveal'
 import type { Cell, Problem, Row } from '../engine/types'
 import { Balloons } from './Balloons'
+import whiteLogo from './white-logo.png'
 
-export const ROW_H = 58
+export const ROW_H = 64
 
 interface CellProps {
   cell: Cell
@@ -72,20 +73,33 @@ interface RowProps {
 
 const RowView = memo(function RowView({ row, index, problems, isCurrent, curProblem, version, move, colors, showMembers }: RowProps) {
   const delta = move && move.teamId === row.team.id && move.from !== move.to ? move.from - move.to : 0
+  const podium = row.solved > 0 && row.rank <= 3 ? ` rank-${row.rank}` : ''
+  const membersText = row.team.members.join(', ')
   return (
-    <div className={`row grid${isCurrent ? ' current' : ''}`} style={{ transform: `translateY(${index * ROW_H}px)` }}>
-      <div className="rank">{row.rank}</div>
-      <div className="team">
-        <span className="tname" title={row.team.members.join(', ')}>{row.team.name}</span>
-        {delta !== 0 && (
-          <span key={version} className={`delta ${delta > 0 ? 'up' : 'down'}`}>
-            {delta > 0 ? '▲' : '▼'}
-            {Math.abs(delta)}
-          </span>
-        )}
-        {showMembers && <span className="members">{row.team.members.join(', ')}</span>}
+    <div
+      className={`row grid${index % 2 === 1 ? ' alt' : ''}${isCurrent ? ' current' : ''}`}
+      style={{ transform: `translateY(${index * ROW_H}px)` }}
+    >
+      <div className="rank">
+        <span className={`rank-badge${podium}`}>{row.rank}</span>
       </div>
-      <div className="solved">{row.solved}</div>
+      <div className="team">
+        <div className="team-top">
+          <span className="tname" title={membersText}>{row.team.name}</span>
+          {delta !== 0 && (
+            <span key={version} className={`delta ${delta > 0 ? 'up' : 'down'}`}>
+              {delta > 0 ? '▲' : '▼'}
+              {Math.abs(delta)}
+            </span>
+          )}
+        </div>
+        {showMembers && membersText && (
+          <span className="members" title={membersText}>{membersText}</span>
+        )}
+      </div>
+      <div className="solved">
+        <span className={`solved-pill${row.solved > 0 ? ' has-solves' : ''}`}>{row.solved}</span>
+      </div>
       <div className="penalty">{row.penalty}</div>
       {problems.map((p) => {
         const cell = row.cells[p.index]
@@ -142,6 +156,8 @@ export function Scoreboard({ rows, problems, curTeamId, curProblem, version, mov
     return map
   }, [rows, problems])
 
+  const totalSolved = useMemo(() => Object.values(solvedCounts).reduce((sum, n) => sum + n, 0), [solvedCounts])
+
   // Auto-focus: centre the current team in the visible area (below the sticky control bar).
   // Runs when the team changes and again when its position changes, so the view follows it as it climbs.
   useEffect(() => {
@@ -150,43 +166,76 @@ export function Scoreboard({ rows, problems, curTeamId, curProblem, version, mov
     const barH = document.querySelector<HTMLElement>('.controls')?.offsetHeight ?? 0
     window.scrollTo({ top: Math.max(0, rowCenter - (window.innerHeight + barH) / 2), behavior: 'smooth' })
   }, [follow, curTeamId, curIndex])
-  const style = { '--np': np, '--rowh': `${ROW_H}px`, '--move': `${moveMs}ms`, minWidth: 52 + 190 + 54 + 70 + np * 66 } as CSSProperties
+
+  const style = { '--np': np, '--rowh': `${ROW_H}px`, '--move': `${moveMs}ms` } as CSSProperties
   return (
-    <div className="boardscroll">
-      <div className="board" style={style}>
-        <div className="head grid">
-          <div className="rank">#</div>
-          <div className="team">Team</div>
-          <div className="solved">Solved</div>
-          <div className="penalty">Penalty</div>
-          {problems.map((p) => (
-            <div key={p.index} className="ph" title={`${p.index}. ${p.name} (${solvedCounts[p.index] ?? 0} solved)`}>
-              {p.index}
-              <i className="sw" style={{ background: colors[p.index] }} />
-            </div>
-          ))}
+    <section className="board-card" aria-label="Live Scoreboard">
+      <div className="board-banner">
+        <div className="board-brand">
+          <img src={whiteLogo} alt="ICPC Suez Canal University Community" className="board-logo" />
+          <div className="board-brand-sep" aria-hidden="true" />
+          <div className="board-brand-copy">
+            <span className="board-eyebrow">ICPC Suez Canal University</span>
+            <h2 className="board-heading">Live Scoreboard</h2>
+            <span className="board-sub">Community Contest Standings</span>
+          </div>
         </div>
-        <div className="rows" ref={rowsRef} style={{ height: rows.length * ROW_H, minHeight: rows.length === 0 ? 72 : undefined }}>
-          {rows.length === 0 ? (
-            <div className="board-empty muted">No participants match this standing yet.</div>
-          ) : (
-            rows.map((r, i) => (
-              <RowView
-                key={r.team.id}
-                row={r}
-                index={i}
-                problems={problems}
-                isCurrent={r.team.id === curTeamId}
-                curProblem={curProblem}
-                version={version}
-                move={move}
-                colors={colors}
-                showMembers={showMembers}
-              />
-            ))
-          )}
+        <div className="board-stats" aria-label="Scoreboard summary">
+          <div className="board-stat">
+            <span className="board-stat-val">{rows.length}</span>
+            <span className="board-stat-lbl">Teams</span>
+          </div>
+          <div className="board-stat">
+            <span className="board-stat-val">{problems.length}</span>
+            <span className="board-stat-lbl">Problems</span>
+          </div>
+          <div className="board-stat">
+            <span className="board-stat-val">{totalSolved}</span>
+            <span className="board-stat-lbl">Solves</span>
+          </div>
         </div>
       </div>
-    </div>
+
+      <div className="boardscroll">
+        <div className="board" style={style}>
+          <div className="head grid">
+            <div className="rank">#</div>
+            <div className="team">Team</div>
+            <div className="solved">Solved</div>
+            <div className="penalty">Penalty</div>
+            {problems.map((p) => {
+              const count = solvedCounts[p.index] ?? 0
+              return (
+                <div key={p.index} className="ph" title={`${p.index}. ${p.name} (${count} solved)`}>
+                  <span className="ph-idx">{p.index}</span>
+                  <i className="sw" style={{ background: colors[p.index] }} />
+                  <span className="ph-count">{count}</span>
+                </div>
+              )
+            })}
+          </div>
+          <div className="rows" ref={rowsRef} style={{ height: rows.length * ROW_H, minHeight: rows.length === 0 ? 84 : undefined }}>
+            {rows.length === 0 ? (
+              <div className="board-empty muted">No participants match this standing yet.</div>
+            ) : (
+              rows.map((r, i) => (
+                <RowView
+                  key={r.team.id}
+                  row={r}
+                  index={i}
+                  problems={problems}
+                  isCurrent={r.team.id === curTeamId}
+                  curProblem={curProblem}
+                  version={version}
+                  move={move}
+                  colors={colors}
+                  showMembers={showMembers}
+                />
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
   )
 }
