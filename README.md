@@ -43,7 +43,7 @@ An animated, real-time ICPC-style scoreboard and progressive resolver for Codefo
 - **Animated Live Scoreboard**: Real-time ICPC standing table with animated row transitions (`translateY`) when teams climb or drop ranks.
 - **Progressive Resolver (Unfreeze)**: Bottom-up unfreeze simulation that reveals hidden submissions one-by-one, follows climbing teams dynamically, leaves them at their new rank, and resumes when the cursor catches up.
 - **Anti-Cheat Freeze Protection**: Server-side response sanitization (`sanitizeForPublic`) scrubs frozen verdicts, ranks, and official totals so hidden outcomes cannot leak through browser DevTools.
-- **Standing Groups & Divisions**: Segment participants into custom divisions (e.g. *Level 1 & 0*, *Seniors*, *Div 1/Div 2*). Each group receives isolated 1..K ranks, group-specific first-solve balloons, and dedicated URL routes (`/group/<id>` or `/all`).
+- **Standing Groups & Divisions**: Segment participants into custom divisions (e.g. *Level 1 & 0*, *Seniors*, *Div 1/Div 2*). Each group receives isolated 1..K ranks, group-specific first-solve balloons, and dedicated URL routes (`/group/<id> ` or `/all`).
 - **Balloon Studio**: Interactive per-problem balloon color picker with real-time preview and persistence. Includes pop burst animations on first solves.
 - **Dual Deployment Ready**: Seamless execution as a standalone Node.js server (local development, contest LAN servers, VPS) or as Vercel serverless functions with static assets.
 - **Official Cross-Check**: Real-time automated verification comparing internal scoring calculations against official Codeforces standings rows.
