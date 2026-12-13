@@ -1,4 +1,22 @@
-node_modules
-dist
+# Dependencies & build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Local runtime snapshots & secrets
+data/
+.vercel/
 .env
-data/*.json
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,4 +1,4 @@
-import { getAdminSession, maybeRefreshCookieHeader, readJsonBody } from '../../server/auth.mjs'
+import { getAdminSession, maybeRefreshCookieHeader, readJsonBody, verifySameOrigin } from '../../server/auth.mjs'
 import { syncContest } from '../../server/cf.mjs'
 import { getSettings } from '../../server/settings.mjs'
 
@@ -9,6 +9,13 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.statusCode = 405
     res.end(JSON.stringify({ ok: false, error: 'Method not allowed' }))
+    return
+  }
+
+  const csrf = verifySameOrigin(req)
+  if (!csrf.ok) {
+    res.statusCode = 403
+    res.end(JSON.stringify({ ok: false, error: csrf.error }))
     return
   }
 

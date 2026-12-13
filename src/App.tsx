@@ -71,6 +71,9 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
     commonStandingName,
     balloonColors: serverBalloonColors,
     contestTitleOverride,
+    brandEyebrow,
+    brandSubtitle,
+    brandLogo,
     showMembers,
     error,
     loading,
@@ -554,6 +557,9 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
                 follow={false}
                 colors={balloonColors}
                 showMembers={showMembers}
+                brandEyebrow={brandEyebrow}
+                brandSubtitle={brandSubtitle}
+                brandLogo={brandLogo}
               />
             </section>
           ))}
@@ -571,6 +577,9 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
             follow={follow && !!st}
             colors={balloonColors}
             showMembers={showMembers}
+            brandEyebrow={brandEyebrow}
+            brandSubtitle={brandSubtitle}
+            brandLogo={brandLogo}
           />
           <Feed items={feed} title={(st ? 'Reveal log' : frozen ? 'Submissions (before freeze)' : 'Latest submissions') + standingSuffix} colors={balloonColors} />
         </main>

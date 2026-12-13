@@ -3,6 +3,7 @@ import crypto from 'node:crypto'
 export const COOKIE_NAME = 'cf_admin'
 export const JWT_SLIDING_TTL_SEC = 15 * 60 // 15 minutes idle/sliding limit
 export const JWT_ABSOLUTE_MAX_SEC = 4 * 60 * 60 // 4 hours hard cap (cannot refresh forever)
+export const MIN_ADMIN_PASSWORD_LENGTH = 8
 const JWT_REFRESH_AFTER_SEC = 2 * 60 // re-issue cookie if older than 2 minutes
 const SCRYPT_N = 16384
 const SCRYPT_R = 8
@@ -21,6 +22,11 @@ export function isAdminConfigured(settings) {
   return Boolean(getAdminPasswordHash(settings) || getAdminPassword(settings))
 }
 
+export function isTrustProxy() {
+  const raw = (process.env.TRUST_PROXY || '').trim().toLowerCase()
+  return Boolean(process.env.VERCEL || raw === 'true' || raw === '1')
+}
+
 function signingKey(settings) {
   const jwtSecret = process.env.JWT_SECRET || ''
   return crypto
@@ -37,7 +43,8 @@ export function hashPassword(password) {
 }
 
 function verifyScryptHash(input, stored) {
-  const parts = stored.split('$')
+  // Accept either '$' or ':' delimiters so environments with $-variable expansion can use ':' safely
+  const parts = stored.includes(':') && !stored.includes('$') ? stored.split(':') : stored.split('$')
   if (parts.length !== 6 || parts[0] !== 'scrypt') return false
   const N = Number(parts[1])
   const r = Number(parts[2])
@@ -171,7 +178,12 @@ export function isAdminRequest(req, settings) {
 }
 
 function isHttps(req) {
-  return Boolean(process.env.VERCEL || req?.headers?.['x-forwarded-proto'] === 'https')
+  if (process.env.VERCEL || req?.socket?.encrypted) return true
+  if (isTrustProxy()) {
+    const proto = String(req?.headers?.['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase()
+    return proto === 'https'
+  }
+  return false
 }
 
 export function sessionCookieHeader(token, req, maxAge = JWT_SLIDING_TTL_SEC) {
@@ -191,9 +203,51 @@ export function clearCookieHeader(req) {
   return parts.join('; ')
 }
 
+/**
+ * Reject cross-origin and cross-subdomain state-changing requests (CSRF defense).
+ * Validates Fetch Metadata (`Sec-Fetch-Site`) and `Origin` against the request `Host`.
+ */
+export function verifySameOrigin(req) {
+  const headers = req?.headers ?? {}
+  const secFetchSite = typeof headers['sec-fetch-site'] === 'string' ? headers['sec-fetch-site'].trim().toLowerCase() : ''
+  if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
+    return { ok: false, error: 'Cross-origin request blocked.' }
+  }
+
+  const origin = typeof headers.origin === 'string' ? headers.origin.trim() : ''
+  if (origin) {
+    let originHost = ''
+    try {
+      originHost = new URL(origin).host.toLowerCase()
+    } catch {
+      return { ok: false, error: 'Invalid Origin header.' }
+    }
+    const rawHost = (isTrustProxy() && headers['x-forwarded-host']) || headers.host || ''
+    const expectedHost = String(rawHost).split(',')[0].trim().toLowerCase()
+    if (expectedHost && originHost !== expectedHost) {
+      return { ok: false, error: 'Cross-origin request blocked.' }
+    }
+  }
+  return { ok: true }
+}
+
+function assertJsonContentType(req) {
+  const ct = req?.headers?.['content-type']
+  if (typeof ct !== 'string' || !/^application\/([a-z0-9.+-]+\+)?json\b/i.test(ct.trim())) {
+    const err = new Error('Content-Type must be application/json')
+    err.statusCode = 415
+    throw err
+  }
+}
+
 export async function readJsonBody(req, maxBytes = 16384) {
-  if (req.body && typeof req.body === 'object') return req.body
+  if (req.body && typeof req.body === 'object') {
+    assertJsonContentType(req)
+    return req.body
+  }
   if (typeof req.body === 'string') {
+    if (!req.body) return {}
+    assertJsonContentType(req)
     if (Buffer.byteLength(req.body, 'utf8') > maxBytes) {
       const err = new Error('Payload too large')
       err.statusCode = 413
@@ -218,6 +272,7 @@ export async function readJsonBody(req, maxBytes = 16384) {
   }
   const text = Buffer.concat(chunks).toString('utf8')
   if (!text) return {}
+  assertJsonContentType(req)
   try {
     return JSON.parse(text)
   } catch {
@@ -228,12 +283,24 @@ export async function readJsonBody(req, maxBytes = 16384) {
 // ---- In-memory login brute-force rate limiter ----
 const MAX_FAILED_ATTEMPTS = 5
 const WINDOW_MS = 15 * 60 * 1000
+const MAX_TRACKED_IPS = 4096
 const attemptsByIp = new Map() // ip -> { count, resetAt }
 
+function pruneExpiredAttempts(now) {
+  for (const [key, rec] of attemptsByIp) {
+    if (now >= rec.resetAt) attemptsByIp.delete(key)
+  }
+  while (attemptsByIp.size >= MAX_TRACKED_IPS) {
+    const oldestKey = attemptsByIp.keys().next().value
+    if (oldestKey === undefined) break
+    attemptsByIp.delete(oldestKey)
+  }
+}
+
 export function clientIp(req) {
-  if (process.env.VERCEL) {
-    const vercelIp = req?.headers?.['x-real-ip'] || req?.headers?.['x-vercel-forwarded-for'] || req?.headers?.['x-forwarded-for']
-    if (typeof vercelIp === 'string' && vercelIp.trim()) return vercelIp.split(',')[0].trim()
+  if (isTrustProxy()) {
+    const forwarded = req?.headers?.['x-real-ip'] || req?.headers?.['x-vercel-forwarded-for'] || req?.headers?.['x-forwarded-for']
+    if (typeof forwarded === 'string' && forwarded.trim()) return forwarded.split(',')[0].trim()
   }
   return req?.socket?.remoteAddress || 'unknown'
 }
@@ -254,6 +321,7 @@ export function checkLoginRateLimit(ip, now = Date.now()) {
 export function recordLoginFailure(ip, now = Date.now()) {
   const rec = attemptsByIp.get(ip)
   if (!rec || now >= rec.resetAt) {
+    if (attemptsByIp.size >= MAX_TRACKED_IPS) pruneExpiredAttempts(now)
     attemptsByIp.set(ip, { count: 1, resetAt: now + WINDOW_MS })
   } else {
     rec.count += 1

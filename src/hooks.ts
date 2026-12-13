@@ -19,6 +19,9 @@ export function useContestData(pollingEnabled: boolean, opts: ContestDataOptions
   const [commonStandingName, setCommonStandingName] = useState<string>('Overall')
   const [balloonColors, setBalloonColors] = useState<Record<string, string>>({})
   const [contestTitleOverride, setContestTitleOverride] = useState<string>('')
+  const [brandEyebrow, setBrandEyebrow] = useState<string>('')
+  const [brandSubtitle, setBrandSubtitle] = useState<string>('')
+  const [brandLogo, setBrandLogo] = useState<string>('')
   const [showMembers, setShowMembers] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(enabled)
@@ -33,6 +36,9 @@ export function useContestData(pollingEnabled: boolean, opts: ContestDataOptions
       commonStandingName?: unknown
       balloonColors?: unknown
       contestTitleOverride?: unknown
+      brandEyebrow?: unknown
+      brandSubtitle?: unknown
+      brandLogo?: unknown
       showMembers?: unknown
     }) => {
       if (Array.isArray(json?.groups)) setGroups(json.groups as StandingGroup[])
@@ -44,6 +50,15 @@ export function useContestData(pollingEnabled: boolean, opts: ContestDataOptions
       }
       if (typeof json?.contestTitleOverride === 'string') {
         setContestTitleOverride(json.contestTitleOverride)
+      }
+      if (typeof json?.brandEyebrow === 'string') {
+        setBrandEyebrow(json.brandEyebrow)
+      }
+      if (typeof json?.brandSubtitle === 'string') {
+        setBrandSubtitle(json.brandSubtitle)
+      }
+      if (typeof json?.brandLogo === 'string') {
+        setBrandLogo(json.brandLogo)
       }
       if (typeof json?.showMembers === 'boolean') {
         setShowMembers(json.showMembers)
@@ -109,7 +124,20 @@ export function useContestData(pollingEnabled: boolean, opts: ContestDataOptions
   }, [enabled, pollingEnabled, live, load])
 
   const reload = useCallback(() => load(false), [load])
-  return { data, groups, commonStandingName, balloonColors, contestTitleOverride, showMembers, error, loading, reload }
+  return {
+    data,
+    groups,
+    commonStandingName,
+    balloonColors,
+    contestTitleOverride,
+    brandEyebrow,
+    brandSubtitle,
+    brandLogo,
+    showMembers,
+    error,
+    loading,
+    reload,
+  }
 }
 
 export function useAdminSession(active: boolean) {

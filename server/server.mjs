@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
+  MIN_ADMIN_PASSWORD_LENGTH,
   checkLoginRateLimit,
   clearCookieHeader,
   clearLoginFailures,
@@ -19,6 +20,7 @@ import {
   sessionCookieHeader,
   signSession,
   verifyPassword,
+  verifySameOrigin,
 } from './auth.mjs'
 import { getContest, invalidateContestCache, syncContest } from './cf.mjs'
 import { getSettings, toSafeAdminSettings, updateSettings } from './settings.mjs'
@@ -44,6 +46,12 @@ const SEC_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'SAMEORIGIN',
   'Referrer-Policy': 'no-referrer',
+  ...(!isDev
+    ? {
+        'Content-Security-Policy':
+          "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: http: data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'",
+      }
+    : {}),
 }
 
 function sendJson(res, obj, status = 200, extraHeaders = {}) {
@@ -78,6 +86,9 @@ const server = http.createServer(async (req, res) => {
       groups: settings.groups ?? [],
       balloonColors: settings.balloonColors ?? {},
       contestTitleOverride: settings.contestTitleOverride || '',
+      brandEyebrow: settings.brandEyebrow || '',
+      brandSubtitle: settings.brandSubtitle || '',
+      brandLogo: settings.brandLogo || '',
       showMembers: settings.showMembers !== false,
     })
   }
@@ -96,6 +107,8 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/api/admin/login') {
     if (req.method !== 'POST') return sendJson(res, { ok: false, error: 'Method not allowed' }, 405)
+    const csrf = verifySameOrigin(req)
+    if (!csrf.ok) return sendJson(res, { ok: false, error: csrf.error }, 403)
     const settings = await getSettings({ fresh: true })
     if (!isAdminConfigured(settings)) return sendJson(res, { ok: false, error: 'ADMIN_PASSWORD_HASH is not configured on the server.' }, 503)
     const ip = clientIp(req)
@@ -121,6 +134,8 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/api/admin/logout') {
     if (req.method !== 'POST') return sendJson(res, { ok: false, error: 'Method not allowed' }, 405)
+    const csrf = verifySameOrigin(req)
+    if (!csrf.ok) return sendJson(res, { ok: false, error: csrf.error }, 403)
     return sendJson(res, { ok: true }, 200, { 'Set-Cookie': clearCookieHeader(req) })
   }
 
@@ -133,6 +148,8 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok: true, settings: toSafeAdminSettings(settings) }, 200, refreshCookie ? { 'Set-Cookie': refreshCookie } : {})
     }
     if (req.method !== 'PUT' && req.method !== 'POST') return sendJson(res, { ok: false, error: 'Method not allowed' }, 405)
+    const csrf = verifySameOrigin(req)
+    if (!csrf.ok) return sendJson(res, { ok: false, error: csrf.error }, 403)
     let body
     try {
       body = await readJsonBody(req, 262144)
@@ -148,13 +165,18 @@ const server = http.createServer(async (req, res) => {
       freezeMinOverride: body?.freezeMinOverride,
       forcePublicFreeze: body?.forcePublicFreeze,
       contestTitleOverride: body?.contestTitleOverride,
+      brandEyebrow: body?.brandEyebrow,
+      brandSubtitle: body?.brandSubtitle,
+      brandLogo: body?.brandLogo,
       showMembers: body?.showMembers,
       commonStandingName: body?.commonStandingName,
       groups: body?.groups,
       balloonColors: body?.balloonColors,
     }
     if (typeof body?.newAdminPassword === 'string' && body.newAdminPassword.length > 0) {
-      if (body.newAdminPassword.length < 6) return sendJson(res, { ok: false, error: 'New admin password must be at least 6 characters.' }, 400)
+      if (body.newAdminPassword.length < MIN_ADMIN_PASSWORD_LENGTH) {
+        return sendJson(res, { ok: false, error: `New admin password must be at least ${MIN_ADMIN_PASSWORD_LENGTH} characters.` }, 400)
+      }
       patch.adminPasswordHash = hashPassword(body.newAdminPassword)
     }
     try {
@@ -173,6 +195,8 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/api/admin/sync') {
     if (req.method !== 'POST') return sendJson(res, { ok: false, error: 'Method not allowed' }, 405)
+    const csrf = verifySameOrigin(req)
+    if (!csrf.ok) return sendJson(res, { ok: false, error: csrf.error }, 403)
     const settings = await getSettings({ fresh: true })
     const session = getAdminSession(req, settings)
     if (!session) return sendJson(res, { ok: false, unauthorized: true, error: 'Admin login required' }, 401)
@@ -206,7 +230,12 @@ const server = http.createServer(async (req, res) => {
       const session = getAdminSession(req, settings)
       if (!session) return sendJson(res, { ok: false, unauthorized: true, error: 'Admin login required' }, 401)
       const refreshCookie = maybeRefreshCookieHeader(session, req, settings)
-      return sendJson(res, await getContest({ isAdmin: true, cacheDir: CACHE_DIR, settings }), 200, refreshCookie ? { 'Set-Cookie': refreshCookie } : {})
+      return sendJson(
+        res,
+        await getContest({ isAdmin: true, cacheDir: CACHE_DIR, settings }),
+        200,
+        refreshCookie ? { 'Cache-Control': 'private, no-store', 'Set-Cookie': refreshCookie } : { 'Cache-Control': 'private, no-store' },
+      )
     }
     return sendJson(res, await getContest({ isAdmin: false, cacheDir: CACHE_DIR, settings }))
   }

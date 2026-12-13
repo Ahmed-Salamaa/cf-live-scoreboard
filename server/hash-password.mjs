@@ -1,6 +1,6 @@
 import readline from 'node:readline/promises'
 import { stdin, stdout } from 'node:process'
-import { hashPassword } from './auth.mjs'
+import { MIN_ADMIN_PASSWORD_LENGTH, hashPassword } from './auth.mjs'
 
 let password = process.argv[2]
 if (!password) {
@@ -14,5 +14,13 @@ if (!password) {
   process.exit(1)
 }
 
-console.log('\nAdd this to .env or Vercel Environment Variables:\n')
-console.log(`ADMIN_PASSWORD_HASH=${hashPassword(password)}\n`)
+if (password.length < MIN_ADMIN_PASSWORD_LENGTH) {
+  console.error(`Error: password must be at least ${MIN_ADMIN_PASSWORD_LENGTH} characters.`)
+  process.exit(1)
+}
+
+const hashed = hashPassword(password)
+console.log('\nAdd this to .env (keep single quotes in Docker/shell environments so $ is not expanded):\n')
+console.log(`ADMIN_PASSWORD_HASH='${hashed}'`)
+console.log('\nOr paste the raw value in Vercel Environment Variables:\n')
+console.log(`${hashed}\n`)

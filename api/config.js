@@ -17,6 +17,9 @@ export default async function handler(req, res) {
       groups: settings.groups ?? [],
       balloonColors: settings.balloonColors ?? {},
       contestTitleOverride: settings.contestTitleOverride || '',
+      brandEyebrow: settings.brandEyebrow || '',
+      brandSubtitle: settings.brandSubtitle || '',
+      brandLogo: settings.brandLogo || '',
       showMembers: settings.showMembers !== false,
     }),
   )

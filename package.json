@@ -1,8 +1,20 @@
 {
   "name": "cf-live-scoreboard",
   "version": "1.0.0",
+  "description": "Animated ICPC-style live scoreboard and progressive award-ceremony resolver for Codeforces contests.",
+  "license": "MIT",
   "private": true,
   "type": "module",
+  "keywords": [
+    "codeforces",
+    "icpc",
+    "scoreboard",
+    "resolver",
+    "competitive-programming"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "dev": "node server/server.mjs --dev",
     "build": "vite build",
@@ -19,9 +31,9 @@
   "devDependencies": {
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
-    "@vitejs/plugin-react": "^4.3.4",
-    "typescript": "^5.6.3",
-    "vite": "^5.4.11",
-    "vitest": "^2.1.8"
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
   }
 }

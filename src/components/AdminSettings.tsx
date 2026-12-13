@@ -13,6 +13,9 @@ interface SafeSettings {
   freezeMinOverride: number | null
   forcePublicFreeze: boolean
   contestTitleOverride: string
+  brandEyebrow: string
+  brandSubtitle: string
+  brandLogo: string
   showMembers: boolean
   commonStandingName: string
   groups: StandingGroup[]
@@ -59,6 +62,9 @@ export function AdminSettings({
   const [freezeMinOverride, setFreezeMinOverride] = useState('')
   const [forcePublicFreeze, setForcePublicFreeze] = useState(false)
   const [contestTitleOverride, setContestTitleOverride] = useState('')
+  const [brandEyebrow, setBrandEyebrow] = useState('')
+  const [brandSubtitle, setBrandSubtitle] = useState('')
+  const [brandLogo, setBrandLogo] = useState('')
   const [showMembers, setShowMembers] = useState(true)
   const [newAdminPassword, setNewAdminPassword] = useState('')
   const [commonStandingName, setCommonStandingName] = useState('Overall')
@@ -124,6 +130,9 @@ export function AdminSettings({
         setFreezeMinOverride(s.freezeMinOverride != null ? String(s.freezeMinOverride) : '')
         setForcePublicFreeze(s.forcePublicFreeze)
         setContestTitleOverride(s.contestTitleOverride || '')
+        setBrandEyebrow(s.brandEyebrow || '')
+        setBrandSubtitle(s.brandSubtitle || '')
+        setBrandLogo(s.brandLogo || '')
         setShowMembers(s.showMembers !== false)
         setCommonStandingName(s.commonStandingName || 'Overall')
         setGroupDrafts((s.groups ?? []).map((g) => makeGroupDraft(g)))
@@ -156,6 +165,9 @@ export function AdminSettings({
     setFreezeMinOverride(s.freezeMinOverride != null ? String(s.freezeMinOverride) : '')
     setForcePublicFreeze(s.forcePublicFreeze)
     setContestTitleOverride(s.contestTitleOverride || '')
+    setBrandEyebrow(s.brandEyebrow || '')
+    setBrandSubtitle(s.brandSubtitle || '')
+    setBrandLogo(s.brandLogo || '')
     setShowMembers(s.showMembers !== false)
     setCommonStandingName(s.commonStandingName || 'Overall')
     setGroupDrafts((prev) =>
@@ -222,9 +234,9 @@ export function AdminSettings({
       setError('Contest ID must be a positive integer (e.g. 732371).')
       return
     }
-    if (sendGeneral && newAdminPassword && newAdminPassword.length < 6) {
+    if (sendGeneral && newAdminPassword && newAdminPassword.length < 8) {
       setTab('general')
-      setError('New admin password must be at least 6 characters.')
+      setError('New admin password must be at least 8 characters.')
       return
     }
     if (sendGroups && groupDrafts.some((g) => !g.name.trim())) {
@@ -250,6 +262,9 @@ export function AdminSettings({
         payload.freezeMinOverride = freezeMinOverride.trim() === '' ? null : Number(freezeMinOverride)
         payload.forcePublicFreeze = forcePublicFreeze
         payload.contestTitleOverride = contestTitleOverride
+        payload.brandEyebrow = brandEyebrow
+        payload.brandSubtitle = brandSubtitle
+        payload.brandLogo = brandLogo
         payload.showMembers = showMembers
       }
       if (sendColors) {
@@ -294,6 +309,9 @@ export function AdminSettings({
         freezeMinOverride: freezeMinOverride.trim() === '' ? null : Number(freezeMinOverride),
         forcePublicFreeze,
         contestTitleOverride: contestTitleOverride.trim(),
+        brandEyebrow: brandEyebrow.trim(),
+        brandSubtitle: brandSubtitle.trim(),
+        brandLogo: brandLogo.trim(),
         showMembers,
         commonStandingName: commonStandingName.trim() || 'Overall',
         groups: groupDrafts
@@ -515,6 +533,64 @@ export function AdminSettings({
                     }}
                   />
                 </label>
+
+                <label>
+                  Banner Organization / Eyebrow <span className="muted">(optional — blank uses &ldquo;ICPC Contest&rdquo;)</span>
+                  <input
+                    type="text"
+                    placeholder="ICPC Contest"
+                    value={brandEyebrow}
+                    onChange={(e) => {
+                      setDirtyGeneral(true)
+                      setBrandEyebrow(e.target.value)
+                    }}
+                  />
+                </label>
+
+                <label>
+                  Banner Subtitle <span className="muted">(optional — blank uses &ldquo;Official Contest Standings&rdquo;)</span>
+                  <input
+                    type="text"
+                    placeholder="Official Contest Standings"
+                    value={brandSubtitle}
+                    onChange={(e) => {
+                      setDirtyGeneral(true)
+                      setBrandSubtitle(e.target.value)
+                    }}
+                  />
+                </label>
+
+                <label>
+                  Banner Logo
+                  <select
+                    value={brandLogo === '' || brandLogo === 'builtin' || brandLogo === 'none' ? brandLogo : 'custom'}
+                    onChange={(e) => {
+                      setDirtyGeneral(true)
+                      const v = e.target.value
+                      setBrandLogo(v === 'custom' ? 'https://' : v)
+                    }}
+                  >
+                    <option value="">Generic ICPC balloon emblem (default)</option>
+                    <option value="builtin">Bundled community logo</option>
+                    <option value="custom">Custom image URL or /path</option>
+                    <option value="none">Hidden (no logo)</option>
+                  </select>
+                </label>
+
+                {brandLogo !== '' && brandLogo !== 'builtin' && brandLogo !== 'none' && (
+                  <label>
+                    Custom Logo URL <span className="muted">(https://... or /logo.png)</span>
+                    <input
+                      type="text"
+                      placeholder="https://example.org/logo.png"
+                      value={brandLogo}
+                      onChange={(e) => {
+                        setDirtyGeneral(true)
+                        setBrandLogo(e.target.value)
+                      }}
+                    />
+                  </label>
+                )}
 
                 <label>
                   Freeze duration override (minutes) <span className="muted">(optional — blank uses contest default)</span>

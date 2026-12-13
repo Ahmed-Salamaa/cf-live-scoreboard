@@ -4,6 +4,9 @@
   "freezeMinOverride": null,
   "forcePublicFreeze": false,
   "contestTitleOverride": "",
+  "brandEyebrow": "ICPC Suez Canal University",
+  "brandSubtitle": "Community Contest Standings",
+  "brandLogo": "builtin",
   "showMembers": true,
   "commonStandingName": "Overall",
   "groups": [

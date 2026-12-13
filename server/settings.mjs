@@ -16,6 +16,9 @@ const PUBLIC_KEYS = [
   'freezeMinOverride',
   'forcePublicFreeze',
   'contestTitleOverride',
+  'brandEyebrow',
+  'brandSubtitle',
+  'brandLogo',
   'showMembers',
   'commonStandingName',
   'groups',
@@ -178,6 +181,32 @@ export function sanitizeBalloonColors(raw, { strict = false } = {}) {
   return out
 }
 
+export function sanitizeBrandLogo(raw, { strict = false } = {}) {
+  if (raw === undefined || raw === null) return ''
+  if (typeof raw !== 'string') {
+    if (strict) {
+      const err = new Error('Brand logo must be a string.')
+      err.statusCode = 400
+      throw err
+    }
+    return ''
+  }
+  const val = raw.trim().slice(0, 500)
+  if (!val) return ''
+  const lower = val.toLowerCase()
+  if (lower === 'builtin' || lower === 'default') return 'builtin'
+  if (lower === 'none') return 'none'
+  if ((val.startsWith('/') && !val.startsWith('//')) || /^https?:\/\/\S+$/i.test(val)) {
+    return val
+  }
+  if (strict) {
+    const err = new Error('Brand logo must be empty (generic icon), "builtin", "none", a relative "/path", or an http(s):// URL.')
+    err.statusCode = 400
+    throw err
+  }
+  return ''
+}
+
 function envBalloonColors() {
   const raw = process.env.CF_BALLOON_COLORS
   if (!raw) return {}
@@ -197,6 +226,9 @@ function envDefaults() {
     freezeMinOverride: null,
     forcePublicFreeze: false,
     contestTitleOverride: (process.env.CF_CONTEST_TITLE || '').trim().slice(0, 120),
+    brandEyebrow: (process.env.CF_BRAND_EYEBROW || '').trim().slice(0, 80),
+    brandSubtitle: (process.env.CF_BRAND_SUBTITLE || '').trim().slice(0, 120),
+    brandLogo: sanitizeBrandLogo(process.env.CF_BRAND_LOGO || ''),
     showMembers: (process.env.CF_SHOW_MEMBERS ?? 'true') !== 'false',
     commonStandingName: (process.env.CF_COMMON_STANDING_NAME || '').trim() || DEFAULT_COMMON_NAME,
     groups: envGroups(),
@@ -407,6 +439,9 @@ export async function getSettings({ fresh = false } = {}) {
     freezeMinOverride: typeof ov.freezeMinOverride === 'number' && Number.isFinite(ov.freezeMinOverride) ? ov.freezeMinOverride : base.freezeMinOverride,
     forcePublicFreeze: typeof ov.forcePublicFreeze === 'boolean' ? ov.forcePublicFreeze : base.forcePublicFreeze,
     contestTitleOverride: typeof ov.contestTitleOverride === 'string' ? ov.contestTitleOverride.trim().slice(0, 120) : base.contestTitleOverride,
+    brandEyebrow: typeof ov.brandEyebrow === 'string' ? ov.brandEyebrow.trim().slice(0, 80) : base.brandEyebrow,
+    brandSubtitle: typeof ov.brandSubtitle === 'string' ? ov.brandSubtitle.trim().slice(0, 120) : base.brandSubtitle,
+    brandLogo: typeof ov.brandLogo === 'string' ? sanitizeBrandLogo(ov.brandLogo) : base.brandLogo,
     showMembers: typeof ov.showMembers === 'boolean' ? ov.showMembers : base.showMembers,
     commonStandingName:
       typeof ov.commonStandingName === 'string' && ov.commonStandingName.trim() ? ov.commonStandingName.trim().slice(0, 80) : base.commonStandingName,
@@ -425,6 +460,9 @@ export function toPublicConfigSnapshot(s) {
     freezeMinOverride: s.freezeMinOverride ?? null,
     forcePublicFreeze: Boolean(s.forcePublicFreeze),
     contestTitleOverride: s.contestTitleOverride || '',
+    brandEyebrow: s.brandEyebrow || '',
+    brandSubtitle: s.brandSubtitle || '',
+    brandLogo: sanitizeBrandLogo(s.brandLogo || ''),
     showMembers: s.showMembers !== false,
     commonStandingName: s.commonStandingName || DEFAULT_COMMON_NAME,
     groups: sanitizeGroups(s.groups ?? []),
@@ -503,6 +541,21 @@ export async function updateSettings(patch) {
 
   if (patch.contestTitleOverride !== undefined) {
     next.contestTitleOverride = String(patch.contestTitleOverride ?? '').trim().slice(0, 120)
+    touchedPublic = true
+  }
+
+  if (patch.brandEyebrow !== undefined) {
+    next.brandEyebrow = String(patch.brandEyebrow ?? '').trim().slice(0, 80)
+    touchedPublic = true
+  }
+
+  if (patch.brandSubtitle !== undefined) {
+    next.brandSubtitle = String(patch.brandSubtitle ?? '').trim().slice(0, 120)
+    touchedPublic = true
+  }
+
+  if (patch.brandLogo !== undefined) {
+    next.brandLogo = sanitizeBrandLogo(patch.brandLogo, { strict: true })
     touchedPublic = true
   }
 

@@ -138,9 +138,44 @@ interface Props {
   /** Balloon colour per problem index. */
   colors: Record<string, string>
   showMembers?: boolean
+  brandEyebrow?: string
+  brandSubtitle?: string
+  brandLogo?: string
 }
 
-export function Scoreboard({ rows, problems, curTeamId, curProblem, version, move, moveMs, follow, colors, showMembers = true }: Props) {
+function GenericScoreboardEmblem() {
+  return (
+    <div className="board-emblem" aria-hidden="true">
+      <svg width="42" height="42" viewBox="0 0 48 48" fill="none">
+        <circle cx="17" cy="17" r="9" fill="#e5484d" />
+        <path d="M13.5 13.5c1-1.5 2.5-2.2 4-2" stroke="#fff" strokeOpacity="0.6" strokeWidth="1.6" strokeLinecap="round" />
+        <path d="M17 26c-1 3 1.5 6 0 11" stroke="#a6b4ff" strokeOpacity="0.7" strokeWidth="1.4" strokeLinecap="round" />
+        <circle cx="31" cy="15" r="8.5" fill="#3e63dd" />
+        <path d="M27.8 11.8c1-1.4 2.3-2 3.8-1.8" stroke="#fff" strokeOpacity="0.6" strokeWidth="1.5" strokeLinecap="round" />
+        <path d="M31 23.5c1 3.5-1.5 6.5 0 12.5" stroke="#a6b4ff" strokeOpacity="0.7" strokeWidth="1.4" strokeLinecap="round" />
+        <circle cx="24" cy="22" r="9" fill="#30a46c" />
+        <path d="M20.5 18.5c1-1.5 2.5-2.2 4-2" stroke="#fff" strokeOpacity="0.65" strokeWidth="1.6" strokeLinecap="round" />
+        <path d="M24 31c-0.8 3.5 1.2 6.5 0 11" stroke="#fff" strokeOpacity="0.75" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+    </div>
+  )
+}
+
+export function Scoreboard({
+  rows,
+  problems,
+  curTeamId,
+  curProblem,
+  version,
+  move,
+  moveMs,
+  follow,
+  colors,
+  showMembers = true,
+  brandEyebrow = '',
+  brandSubtitle = '',
+  brandLogo = '',
+}: Props) {
   const np = problems.length
   const rowsRef = useRef<HTMLDivElement>(null)
   const curIndex = curTeamId ? rows.findIndex((r) => r.team.id === curTeamId) : -1
@@ -168,16 +203,26 @@ export function Scoreboard({ rows, problems, curTeamId, curProblem, version, mov
   }, [follow, curTeamId, curIndex])
 
   const style = { '--np': np, '--rowh': `${ROW_H}px`, '--move': `${moveMs}ms` } as CSSProperties
+  const eyebrowText = brandEyebrow.trim() || 'ICPC Contest'
+  const subtitleText = brandSubtitle.trim() || 'Official Contest Standings'
+  const logoMode = brandLogo.trim()
+  const logoSrc = logoMode === 'builtin' ? whiteLogo : logoMode && logoMode !== 'none' ? logoMode : null
+  const showLogoArea = logoMode !== 'none'
+
   return (
     <section className="board-card" aria-label="Live Scoreboard">
       <div className="board-banner">
         <div className="board-brand">
-          <img src={whiteLogo} alt="ICPC Suez Canal University Community" className="board-logo" />
-          <div className="board-brand-sep" aria-hidden="true" />
+          {showLogoArea && (
+            <>
+              {logoSrc ? <img src={logoSrc} alt={eyebrowText} className="board-logo" /> : <GenericScoreboardEmblem />}
+              <div className="board-brand-sep" aria-hidden="true" />
+            </>
+          )}
           <div className="board-brand-copy">
-            <span className="board-eyebrow">ICPC Suez Canal University</span>
+            <span className="board-eyebrow">{eyebrowText}</span>
             <h2 className="board-heading">Live Scoreboard</h2>
-            <span className="board-sub">Community Contest Standings</span>
+            <span className="board-sub">{subtitleText}</span>
           </div>
         </div>
         <div className="board-stats" aria-label="Scoreboard summary">

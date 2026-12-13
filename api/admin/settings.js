@@ -1,4 +1,13 @@
-import { getAdminSession, hashPassword, maybeRefreshCookieHeader, readJsonBody, sessionCookieHeader, signSession } from '../../server/auth.mjs'
+import {
+  MIN_ADMIN_PASSWORD_LENGTH,
+  getAdminSession,
+  hashPassword,
+  maybeRefreshCookieHeader,
+  readJsonBody,
+  sessionCookieHeader,
+  signSession,
+  verifySameOrigin,
+} from '../../server/auth.mjs'
 import { invalidateContestCache } from '../../server/cf.mjs'
 import { getSettings, toSafeAdminSettings, updateSettings } from '../../server/settings.mjs'
 
@@ -28,6 +37,13 @@ export default async function handler(req, res) {
     return
   }
 
+  const csrf = verifySameOrigin(req)
+  if (!csrf.ok) {
+    res.statusCode = 403
+    res.end(JSON.stringify({ ok: false, error: csrf.error }))
+    return
+  }
+
   let body
   try {
     body = await readJsonBody(req, 262144)
@@ -46,6 +62,9 @@ export default async function handler(req, res) {
     freezeMinOverride: body?.freezeMinOverride,
     forcePublicFreeze: body?.forcePublicFreeze,
     contestTitleOverride: body?.contestTitleOverride,
+    brandEyebrow: body?.brandEyebrow,
+    brandSubtitle: body?.brandSubtitle,
+    brandLogo: body?.brandLogo,
     showMembers: body?.showMembers,
     commonStandingName: body?.commonStandingName,
     groups: body?.groups,
@@ -53,9 +72,9 @@ export default async function handler(req, res) {
   }
 
   if (typeof body?.newAdminPassword === 'string' && body.newAdminPassword.length > 0) {
-    if (body.newAdminPassword.length < 6) {
+    if (body.newAdminPassword.length < MIN_ADMIN_PASSWORD_LENGTH) {
       res.statusCode = 400
-      res.end(JSON.stringify({ ok: false, error: 'New admin password must be at least 6 characters.' }))
+      res.end(JSON.stringify({ ok: false, error: `New admin password must be at least ${MIN_ADMIN_PASSWORD_LENGTH} characters.` }))
       return
     }
     patch.adminPasswordHash = hashPassword(body.newAdminPassword)

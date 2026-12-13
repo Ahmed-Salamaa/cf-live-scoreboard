@@ -188,6 +188,9 @@ export async function getContest({ isAdmin = false, cacheDir = null, settings = 
     commonStandingName: s.commonStandingName || 'Overall',
     balloonColors: s.balloonColors ?? {},
     contestTitleOverride: s.contestTitleOverride || '',
+    brandEyebrow: s.brandEyebrow || '',
+    brandSubtitle: s.brandSubtitle || '',
+    brandLogo: s.brandLogo || '',
     showMembers: s.showMembers !== false,
   }
   if (isAdmin) {
