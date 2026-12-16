@@ -147,7 +147,7 @@ Open **[http://localhost:5173/?demo](http://localhost:5173/?demo)** to explore a
 | **`file`** | Default when running locally (`!process.env.VERCEL`) | Written to [`scoreboard.config.json`](scoreboard.config.json) | Written to `data/settings.json` (`chmod 0600`) |
 | **`memory`** | Vercel deployment without Redis or GitHub token | Ephemeral per-lambda memory (UI provides one-click JSON/env export) | Environment Variables |
 
-### Environment Variables Reference
+### Environment Variables Reference 
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
