@@ -224,8 +224,16 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/api/admin/sync') {
     if (req.method !== 'POST') return sendJson(res, { ok: false, error: 'Method not allowed' }, 405)
-    
-    // Rate limit: 10 requests per minute per IP
+
+    const csrf = verifySameOrigin(req)
+    if (!csrf.ok) return sendJson(res, { ok: false, error: csrf.error }, 403)
+    const settings = await getSettings({ fresh: true })
+    const session = getAdminSession(req, settings)
+    if (!session) return sendJson(res, { ok: false, unauthorized: true, error: 'Admin login required' }, 401)
+    const refreshCookie = maybeRefreshCookieHeader(session, req, settings)
+
+    // Rate limit only authenticated requests so anonymous traffic can't lock the admin out
+    // 10 requests per minute per IP
     const ip = clientIp(req)
     const syncLimit = syncRateLimiter.check(ip)
     if (!syncLimit.allowed) {
@@ -237,13 +245,7 @@ const server = http.createServer(async (req, res) => {
     }
     // Record the request
     syncRateLimiter.record(ip)
-    
-    const csrf = verifySameOrigin(req)
-    if (!csrf.ok) return sendJson(res, { ok: false, error: csrf.error }, 403)
-    const settings = await getSettings({ fresh: true })
-    const session = getAdminSession(req, settings)
-    if (!session) return sendJson(res, { ok: false, unauthorized: true, error: 'Admin login required' }, 401)
-    const refreshCookie = maybeRefreshCookieHeader(session, req, settings)
+
     let body = {}
     try {
       body = await readJsonBody(req)

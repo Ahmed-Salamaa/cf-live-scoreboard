@@ -301,7 +301,7 @@ function pruneExpiredAttempts(now) {
 // Separate limiters for different endpoints to avoid cross-contamination
 const MAX_TRACKED_API_IPS = 8192
 
-function createRateLimiter(options) {
+export function createRateLimiter(options) {
   const { maxRequests, windowMs, maxTrackedIps = MAX_TRACKED_API_IPS } = options
   const store = new Map() // ip -> { count, resetAt }
 
@@ -348,8 +348,13 @@ function createRateLimiter(options) {
 // Sync endpoint: 10 requests per minute per IP (CF API allows ~5/sec, but we're conservative)
 export const syncRateLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60 * 1000 })
 
-// Public scoreboard: 100 requests per minute per IP
-export const scoreboardRateLimiter = createRateLimiter({ maxRequests: 100, windowMs: 60 * 1000 })
+// Public scoreboard: configurable via PUBLIC_RATE_LIMIT_PER_MIN (default 1200/min per IP;
+// generous because many spectators may share one venue NAT address)
+const publicLimit = Number.parseInt(process.env.PUBLIC_RATE_LIMIT_PER_MIN || '', 10)
+export const scoreboardRateLimiter = createRateLimiter({
+  maxRequests: Number.isFinite(publicLimit) && publicLimit > 0 ? publicLimit : 1200,
+  windowMs: 60 * 1000,
+})
 
 // Admin settings: 30 requests per minute per IP
 export const adminSettingsRateLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60 * 1000 })
