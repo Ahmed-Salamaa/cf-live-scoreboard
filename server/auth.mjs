@@ -297,6 +297,63 @@ function pruneExpiredAttempts(now) {
   }
 }
 
+// ---- General-purpose API rate limiter ----
+// Separate limiters for different endpoints to avoid cross-contamination
+const MAX_TRACKED_API_IPS = 8192
+
+function createRateLimiter(options) {
+  const { maxRequests, windowMs, maxTrackedIps = MAX_TRACKED_API_IPS } = options
+  const store = new Map() // ip -> { count, resetAt }
+
+  function prune(now) {
+    for (const [key, rec] of store) {
+      if (now >= rec.resetAt) store.delete(key)
+    }
+    while (store.size >= maxTrackedIps) {
+      const oldestKey = store.keys().next().value
+      if (oldestKey === undefined) break
+      store.delete(oldestKey)
+    }
+  }
+
+  return {
+    check(ip, now = Date.now()) {
+      prune(now)
+      const rec = store.get(ip)
+      if (!rec) return { allowed: true, retryAfterSec: 0, remaining: maxRequests - 1 }
+      if (now >= rec.resetAt) {
+        store.delete(ip)
+        return { allowed: true, retryAfterSec: 0, remaining: maxRequests - 1 }
+      }
+      if (rec.count >= maxRequests) {
+        return { allowed: false, retryAfterSec: Math.ceil((rec.resetAt - now) / 1000), remaining: 0 }
+      }
+      return { allowed: true, retryAfterSec: 0, remaining: maxRequests - rec.count - 1 }
+    },
+    record(ip, now = Date.now()) {
+      const rec = store.get(ip)
+      if (!rec || now >= rec.resetAt) {
+        if (store.size >= maxTrackedIps) prune(now)
+        store.set(ip, { count: 1, resetAt: now + windowMs })
+      } else {
+        rec.count += 1
+      }
+    },
+    reset(ip) {
+      store.delete(ip)
+    }
+  }
+}
+
+// Sync endpoint: 10 requests per minute per IP (CF API allows ~5/sec, but we're conservative)
+export const syncRateLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60 * 1000 })
+
+// Public scoreboard: 100 requests per minute per IP
+export const scoreboardRateLimiter = createRateLimiter({ maxRequests: 100, windowMs: 60 * 1000 })
+
+// Admin settings: 30 requests per minute per IP
+export const adminSettingsRateLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60 * 1000 })
+
 export function clientIp(req) {
   if (isTrustProxy()) {
     const forwarded = req?.headers?.['x-real-ip'] || req?.headers?.['x-vercel-forwarded-for'] || req?.headers?.['x-forwarded-for']

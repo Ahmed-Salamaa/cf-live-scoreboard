@@ -21,6 +21,9 @@ import {
   signSession,
   verifyPassword,
   verifySameOrigin,
+  syncRateLimiter,
+  scoreboardRateLimiter,
+  adminSettingsRateLimiter,
 } from './auth.mjs'
 import { getContest, invalidateContestCache, syncContest } from './cf.mjs'
 import { getSettings, toSafeAdminSettings, updateSettings } from './settings.mjs'
@@ -143,9 +146,29 @@ const server = http.createServer(async (req, res) => {
     const settings = await getSettings({ fresh: true })
     const session = getAdminSession(req, settings)
     if (!session) return sendJson(res, { ok: false, unauthorized: true, error: 'Admin login required' }, 401)
+    
+    // Rate limit: 30 requests per minute per IP
+    const ip = clientIp(req)
+    const adminSettingsLimit = adminSettingsRateLimiter.check(ip)
+    if (!adminSettingsLimit.allowed) {
+      return sendJson(res, { ok: false, error: `Rate limit exceeded. Try again in ${adminSettingsLimit.retryAfterSec}s.` }, 429, {
+        'Retry-After': String(adminSettingsLimit.retryAfterSec),
+        'X-RateLimit-Remaining': '0',
+        'X-RateLimit-Reset': String(Math.ceil(Date.now() / 1000) + adminSettingsLimit.retryAfterSec),
+      })
+    }
+    // Record the request
+    adminSettingsRateLimiter.record(ip)
+    
     if (req.method === 'GET') {
       const refreshCookie = maybeRefreshCookieHeader(session, req, settings)
-      return sendJson(res, { ok: true, settings: toSafeAdminSettings(settings) }, 200, refreshCookie ? { 'Set-Cookie': refreshCookie } : {})
+      // Add rate limit headers
+      const settingsRateLimitHeaders = {
+        'X-RateLimit-Remaining': String(adminSettingsLimit.remaining),
+        'X-RateLimit-Reset': String(Math.ceil(Date.now() / 1000) + 60),
+      }
+      const combinedHeaders = refreshCookie ? { 'Set-Cookie': refreshCookie, ...settingsRateLimitHeaders } : settingsRateLimitHeaders
+      return sendJson(res, { ok: true, settings: toSafeAdminSettings(settings) }, 200, combinedHeaders)
     }
     if (req.method !== 'PUT' && req.method !== 'POST') return sendJson(res, { ok: false, error: 'Method not allowed' }, 405)
     const csrf = verifySameOrigin(req)
@@ -185,8 +208,14 @@ const server = http.createServer(async (req, res) => {
       const nowSec = Math.floor(Date.now() / 1000)
       const token = signSession(nowSec, updated, session.maxExp)
       const maxAge = Math.max(1, Math.min(nowSec + 15 * 60, session.maxExp) - nowSec)
+      // Add rate limit headers
+      const settingsRateLimitHeaders = {
+        'X-RateLimit-Remaining': String(adminSettingsLimit.remaining),
+        'X-RateLimit-Reset': String(Math.ceil(Date.now() / 1000) + 60),
+      }
       return sendJson(res, { ok: true, settings: toSafeAdminSettings(updated) }, 200, {
         'Set-Cookie': sessionCookieHeader(token, req, maxAge),
+        ...settingsRateLimitHeaders,
       })
     } catch (e) {
       return sendJson(res, { ok: false, error: e?.message || 'Failed to update settings' }, e?.statusCode || 500)
@@ -195,6 +224,20 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/api/admin/sync') {
     if (req.method !== 'POST') return sendJson(res, { ok: false, error: 'Method not allowed' }, 405)
+    
+    // Rate limit: 10 requests per minute per IP
+    const ip = clientIp(req)
+    const syncLimit = syncRateLimiter.check(ip)
+    if (!syncLimit.allowed) {
+      return sendJson(res, { ok: false, error: `Rate limit exceeded. Try again in ${syncLimit.retryAfterSec}s.` }, 429, {
+        'Retry-After': String(syncLimit.retryAfterSec),
+        'X-RateLimit-Remaining': '0',
+        'X-RateLimit-Reset': String(Math.ceil(Date.now() / 1000) + syncLimit.retryAfterSec),
+      })
+    }
+    // Record the request
+    syncRateLimiter.record(ip)
+    
     const csrf = verifySameOrigin(req)
     if (!csrf.ok) return sendJson(res, { ok: false, error: csrf.error }, 403)
     const settings = await getSettings({ fresh: true })
@@ -217,13 +260,31 @@ const server = http.createServer(async (req, res) => {
       contestId === settings.contestId && apiKey === settings.apiKey && apiSecret === settings.apiSecret && asManager === settings.asManager
     try {
       const result = await syncContest({ contestId, apiKey, apiSecret, asManager, cacheDir: CACHE_DIR, persist: matchesSaved })
-      return sendJson(res, result, 200, refreshCookie ? { 'Set-Cookie': refreshCookie } : {})
+      // Add rate limit headers to successful response
+      const syncRateLimitHeaders = {
+        'X-RateLimit-Remaining': String(syncLimit.remaining),
+        'X-RateLimit-Reset': String(Math.ceil(Date.now() / 1000) + 60),
+      }
+      return sendJson(res, result, 200, refreshCookie ? { 'Set-Cookie': refreshCookie, ...syncRateLimitHeaders } : syncRateLimitHeaders)
     } catch (e) {
       return sendJson(res, { ok: false, error: e?.message || 'Codeforces sync failed' }, 502, refreshCookie ? { 'Set-Cookie': refreshCookie } : {})
     }
   }
 
   if (url.pathname === '/api/contest') {
+    // Rate limit: 100 requests per minute per IP
+    const ip = clientIp(req)
+    const scoreboardLimit = scoreboardRateLimiter.check(ip)
+    if (!scoreboardLimit.allowed) {
+      return sendJson(res, { ok: false, error: `Rate limit exceeded. Try again in ${scoreboardLimit.retryAfterSec}s.` }, 429, {
+        'Retry-After': String(scoreboardLimit.retryAfterSec),
+        'X-RateLimit-Remaining': '0',
+        'X-RateLimit-Reset': String(Math.ceil(Date.now() / 1000) + scoreboardLimit.retryAfterSec),
+      })
+    }
+    // Record the request
+    scoreboardRateLimiter.record(ip)
+
     const wantsAdmin = url.searchParams.get('admin') === '1'
     const settings = await getSettings({ fresh: wantsAdmin })
     if (wantsAdmin) {
@@ -234,10 +295,17 @@ const server = http.createServer(async (req, res) => {
         res,
         await getContest({ isAdmin: true, cacheDir: CACHE_DIR, settings }),
         200,
-        refreshCookie ? { 'Cache-Control': 'private, no-store', 'Set-Cookie': refreshCookie } : { 'Cache-Control': 'private, no-store' },
+        refreshCookie
+          ? { 'Cache-Control': 'private, no-store', 'Set-Cookie': refreshCookie }
+          : { 'Cache-Control': 'private, no-store' },
       )
     }
-    return sendJson(res, await getContest({ isAdmin: false, cacheDir: CACHE_DIR, settings }))
+    // Add rate limit headers to successful response
+    const rateLimitHeaders = {
+      'X-RateLimit-Remaining': String(scoreboardLimit.remaining),
+      'X-RateLimit-Reset': String(Math.ceil(Date.now() / 1000) + 60),
+    }
+    return sendJson(res, await getContest({ isAdmin: false, cacheDir: CACHE_DIR, settings }), 200, rateLimitHeaders)
   }
 
   if (vite) return vite.middlewares(req, res, () => { res.statusCode = 404; res.end('Not found') })
