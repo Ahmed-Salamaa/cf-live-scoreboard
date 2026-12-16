@@ -21,6 +21,7 @@ export default async function handler(req, res) {
       brandSubtitle: settings.brandSubtitle || '',
       brandLogo: settings.brandLogo || '',
       showMembers: settings.showMembers !== false,
+      forcePublicFreeze: Boolean(settings.forcePublicFreeze),
     }),
   )
 }

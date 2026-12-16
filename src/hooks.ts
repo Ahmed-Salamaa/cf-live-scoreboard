@@ -23,6 +23,7 @@ export function useContestData(pollingEnabled: boolean, opts: ContestDataOptions
   const [brandSubtitle, setBrandSubtitle] = useState<string>('')
   const [brandLogo, setBrandLogo] = useState<string>('')
   const [showMembers, setShowMembers] = useState<boolean>(true)
+  const [forcePublicFreeze, setForcePublicFreeze] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(enabled)
   const enabledRef = useRef(pollingEnabled)
@@ -40,6 +41,7 @@ export function useContestData(pollingEnabled: boolean, opts: ContestDataOptions
       brandSubtitle?: unknown
       brandLogo?: unknown
       showMembers?: unknown
+      forcePublicFreeze?: unknown
     }) => {
       if (Array.isArray(json?.groups)) setGroups(json.groups as StandingGroup[])
       if (typeof json?.commonStandingName === 'string' && json.commonStandingName.trim()) {
@@ -62,6 +64,9 @@ export function useContestData(pollingEnabled: boolean, opts: ContestDataOptions
       }
       if (typeof json?.showMembers === 'boolean') {
         setShowMembers(json.showMembers)
+      }
+      if (typeof json?.forcePublicFreeze === 'boolean') {
+        setForcePublicFreeze(json.forcePublicFreeze)
       }
     },
     [],
@@ -116,7 +121,7 @@ export function useContestData(pollingEnabled: boolean, opts: ContestDataOptions
     load(false)
   }, [enabled, load])
 
-  const live = data && data.source !== 'demo' && data.contest.phase !== 'FINISHED'
+  const live = data && data.source !== 'demo' && (data.contest.phase !== 'FINISHED' || (!isAdmin && forcePublicFreeze))
   useEffect(() => {
     if (!enabled || !pollingEnabled || !live) return
     const t = setInterval(() => load(true), POLL_MS)
@@ -134,6 +139,7 @@ export function useContestData(pollingEnabled: boolean, opts: ContestDataOptions
     brandSubtitle,
     brandLogo,
     showMembers,
+    forcePublicFreeze,
     error,
     loading,
     reload,

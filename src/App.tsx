@@ -75,6 +75,7 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
     brandSubtitle,
     brandLogo,
     showMembers,
+    forcePublicFreeze,
     error,
     loading,
     reload,
@@ -157,8 +158,36 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
   }
 
   const [showFinal, setShowFinal] = useState(false)
-  const effectiveShowFinal = isAdmin && showFinal
+  const effectiveShowFinal = isAdmin
+    ? showFinal
+    : !!data && data.source !== 'demo' && data.contest.phase === 'FINISHED' && !forcePublicFreeze
   const frozen = !!data && !effectiveShowFinal && nowSec >= freezeAt
+  const [publicFreezeSaving, setPublicFreezeSaving] = useState(false)
+  const [publicFreezeError, setPublicFreezeError] = useState<string | null>(null)
+  const togglePublicFreeze = async () => {
+    if (!isAdmin || publicFreezeSaving) return
+    setPublicFreezeSaving(true)
+    setPublicFreezeError(null)
+    try {
+      const res = await fetch('/api/admin/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ forcePublicFreeze: !forcePublicFreeze }),
+      })
+      if (res.status === 401) {
+        onUnauthorized?.()
+        return
+      }
+      const json = await res.json()
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Failed to update public freeze setting')
+      await reload()
+    } catch (e) {
+      setPublicFreezeError(String((e as Error)?.message || e))
+    } finally {
+      setPublicFreezeSaving(false)
+    }
+  }
   const hiddenCount = useMemo(
     () => (activeData ? activeData.submissions.filter((s) => s.timeSec >= freezeAt && (!isAdmin || s.verdict !== null)).length : 0),
     [activeData, freezeAt, isAdmin],
@@ -447,6 +476,33 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
               <button onClick={() => openModal('general')} disabled={!!st} title="Configure contest ID, API credentials, and freeze settings">
                 ⚙ Settings
               </button>
+              <button
+                type="button"
+                className={forcePublicFreeze && data.contest.phase === 'FINISHED' ? 'primary' : undefined}
+                disabled={publicFreezeSaving}
+                onClick={togglePublicFreeze}
+                title={
+                  forcePublicFreeze
+                    ? data.contest.phase === 'FINISHED'
+                      ? 'Reveal final standings on the public page (/)'
+                      : 'Public scoreboard (/) will stay frozen after contest ends — click to disable'
+                    : data.contest.phase === 'FINISHED'
+                      ? 'Final standings are revealed on the public page (/) — click to re-freeze public view'
+                      : 'Public scoreboard (/) will reveal final standings when contest ends — click to keep it frozen instead'
+                }
+              >
+                {publicFreezeSaving
+                  ? forcePublicFreeze
+                    ? 'Revealing…'
+                    : 'Saving…'
+                  : forcePublicFreeze
+                    ? data.contest.phase === 'FINISHED'
+                      ? '🌐 Reveal public final'
+                      : '🔒 Public stays frozen'
+                    : data.contest.phase === 'FINISHED'
+                      ? '✓ Public final revealed'
+                      : '🔓 Public auto-reveals'}
+              </button>
               <a
                 className="btn-link"
                 href={buildStandingUrl({ isAdmin: false, groupId: activeGroup?.id ?? null, viewAll: effectiveViewAll, search: window.location.search })}
@@ -501,6 +557,7 @@ function ScoreboardPage({ mode, theme, onToggleTheme, onLogout, onUnauthorized }
       )}
 
       {error && <div className="notice warn">⚠ {error}</div>}
+      {publicFreezeError && <div className="notice warn">⚠ {publicFreezeError}</div>}
       {data.contest.type !== 'ICPC' && <div className="notice warn">This contest is of type {data.contest.type}; scoring here follows ICPC rules (solved, then penalty).</div>}
       {frozen && !st && (
         <div className="notice freeze">

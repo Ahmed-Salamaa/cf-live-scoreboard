@@ -192,6 +192,7 @@ export async function getContest({ isAdmin = false, cacheDir = null, settings = 
     brandSubtitle: s.brandSubtitle || '',
     brandLogo: s.brandLogo || '',
     showMembers: s.showMembers !== false,
+    forcePublicFreeze: Boolean(s.forcePublicFreeze),
   }
   if (isAdmin) {
     if (raw.ok && raw.standings && typeof s.freezeMinOverride === 'number') {
