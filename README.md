@@ -4,7 +4,7 @@
 
 An animated, real-time ICPC-style scoreboard and progressive award-ceremony resolver ("unfreeze") for Codeforces contests. Built for live contest projection, public spectator viewing, and closing ceremonies—with smooth rank-climb animations, custom division standings, first-solve balloons, configurable organization branding, and server-side anti-leak freeze protection.
 
----
+
 
 ---
 
