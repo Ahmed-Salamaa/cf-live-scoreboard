@@ -6,14 +6,6 @@ An animated, real-time ICPC-style scoreboard and progressive award-ceremony reso
 
 ---
 
-## Visual Preview
-
-<!-- Replace placeholders below with screenshots or a short GIF recorded from http://localhost:5173/?demo and http://localhost:5173/admin?demo -->
-
-| Live Public Scoreboard (`/`) | Progressive Unfreeze Ceremony (`/admin`) |
-| :---: | :---: |
-| *`[Placeholder: docs/screenshots/public-scoreboard.png]`* | *`[Placeholder: docs/screenshots/admin-unfreeze.gif]`* |
-
 ---
 
 ## Key Features
